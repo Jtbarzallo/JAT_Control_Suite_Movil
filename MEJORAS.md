@@ -192,6 +192,12 @@ Esta regla también está en la "Bitácora JAT Control Suite".
       por código (`jat_familias`) y viaja en el archivo de ubicaciones.
 - [ ] Las ubicaciones guardadas no se borran al reemplazar el kardex.
 - [ ] Las ubicaciones se guardan en un archivo para subir a OneDrive.
+- [ ] **Actualizar el kardex de los programas** (`kardex_categorias.json` y `kardex_nombres.json`) cuando Jorge
+      mande el Excel nuevo (hoja "Inventario Ricaurte", encabezados en la fila 4). Mismo formato `{c:[categorías], m:{código:índice}}`
+      y `{código:nombre}`; se conserva el orden de las categorías anteriores y las nuevas van al final.
+      Reglas: categoría = `producto_articulo`; grupo LAPTOP → "LAPTOP"; artículo COCINA → "grupo · COCINA";
+      MacBook archivada en el artículo "M5" del kardex → "LAPTOP". Antes de subir, comprobar que los códigos que ya
+      estaban conservan su categoría (salvo esa corrección) y que todos los nuevos están en los dos archivos.
 
 ## Diseño
 
@@ -394,3 +400,4 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-11-27: botón "Guardar y salir" en el verificador (Personal y PC; Venta ya lo tenía).
 - 2026-11-30: pedido de Jorge: firma de autor **JanOceans** (olas verdes, "Jan" en verde) con "JAT – Jorge Andrés Toledo · Cuenca, Ecuador · mes y año de desarrollo" al pie de la pantalla. Personal (Jul 2026), PC, Venta, Revisión, Sacar mercadería y Guía (Nov 2026). En Personal, Venta y PC va al final del menú lateral; en las demás, al final de la página.
 - 2026-11-30: pedido de Jorge: la firma JanOceans va dentro de una tarjeta blanca (letra oscura, "Jan" en verde), también en las apps de fondo oscuro.
+- 2026-12-01: kardex actualizado con el Excel de inventario del 27-11-2026: 29.341 códigos (164 nuevos, 8 que ya no están), 57 nombres corregidos y las MacBook M5 juntas en LAPTOP (Revisar, Sacar, Revisión de Mercadería, Kardex y APK).
