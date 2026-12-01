@@ -393,3 +393,4 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-11-27: APK: egresos guardados solos en Descargas › JAT Control Suite (Egresos, Backups, Reportes, Config) para que OneSync los suba a OneDrive › REVISION DIGITAL › CELULAR; "Guardar como" ya no dice "carpeta seleccionada" cuando no hay carpeta (Personal, Venta y PC).
 - 2026-11-27: botón "Guardar y salir" en el verificador (Personal y PC; Venta ya lo tenía).
 - 2026-11-30: pedido de Jorge: firma de autor **JanOceans** (olas verdes, "Jan" en verde) con "JAT – Jorge Andrés Toledo · Cuenca, Ecuador · mes y año de desarrollo" al pie de la pantalla. Personal (Jul 2026), PC, Venta, Revisión, Sacar mercadería y Guía (Nov 2026). En Personal, Venta y PC va al final del menú lateral; en las demás, al final de la página.
+- 2026-11-30: pedido de Jorge: la firma JanOceans va dentro de una tarjeta blanca (letra oscura, "Jan" en verde), también en las apps de fondo oscuro.
