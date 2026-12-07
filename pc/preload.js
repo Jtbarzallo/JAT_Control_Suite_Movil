@@ -11,5 +11,13 @@ contextBridge.exposeInMainWorld('jatPC', {
   listar: (rel) => ipcRenderer.invoke('fs:listar', rel),
   leer: (rel) => ipcRenderer.invoke('fs:leer', rel),
   escribir: (rel, datos) => ipcRenderer.invoke('fs:escribir', rel, datos),
-  borrar: (rel, recursivo) => ipcRenderer.invoke('fs:borrar', rel, recursivo)
+  borrar: (rel, recursivo) => ipcRenderer.invoke('fs:borrar', rel, recursivo),
+  // Actualización (7 dic 2026)
+  versionApp: () => ipcRenderer.invoke('app:version'),
+  buscarActualizacion: () => ipcRenderer.invoke('app:buscarActualizacion'),
+  instalarActualizacion: () => ipcRenderer.invoke('app:instalarActualizacion'),
+  alProgresoActualizacion: (fn) => {
+    ipcRenderer.removeAllListeners('app:progresoActualizacion');
+    ipcRenderer.on('app:progresoActualizacion', (_e, datos) => fn(datos));
+  }
 });

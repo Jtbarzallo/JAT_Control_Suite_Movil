@@ -318,6 +318,18 @@ celular que sirven en PC están en dos bloques al final del archivo: `<style id=
       en el botón ＋ (24 nov 2026: en la cabecera del celular aplastaba el nombre del egreso; se quitó).
       En la carpeta, los reportes y PDF revisados se guardan por mes: `Imprimir/2026-11/…`.
 - [ ] App de PC: "Abrir egreso guardado" ya no falla y los PDF revisados se ven para imprimir.
+- [ ] **Abrir siempre la versión más nueva del egreso** (7 dic 2026, PC y Venta): el mismo egreso queda con
+      el mismo nombre en REVISION DIGITAL › Egresos (PC) y en REVISIONES POR LOCAL › Egresos o CELULAR › Egresos
+      (lo sube OneSync desde el celular). Al abrirlo desde la lista o con "Abrir egreso guardado", el programa
+      busca en todas las carpetas `Egresos` de la carpeta de trabajo (no en Backups, Reportes, Imprimir ni Config)
+      y abre la que tiene el **último avance real** (última marca, desmarcado o cierre; abrir no cuenta).
+      Avisa "Se abrió la versión más nueva…" con cuántos van revisados, no duplica el egreso y deja la copia de
+      la PC al día. Si la PC tiene un avance más nuevo, se queda con el de la PC. Sin carpeta, abre como antes.
+- [ ] **Botón de actualización en la app de PC** (7 dic 2026, solo la app de Windows): Ajustes › "🔄 Buscar
+      actualización" con la versión instalada. Busca en GitHub Releases la última `pc-v1.0.N` con el
+      instalador, guarda el trabajo, la descarga con barra de avance y la instala sola (silenciosa) y el
+      programa se vuelve a abrir. Al abrir el programa revisa sola y, si hay versión nueva, muestra un aviso
+      abajo a la derecha (sin internet no molesta). Letra grande, negrita y colores fuertes.
 - [ ] Ya tenía y se conserva: hora de marcado, aviso de repetido, voz por caso, conteo rápido
       (F4/F9/Insert, CÓDIGO*cantidad), deshacer, cierre seguro, guardado en carpeta OneDrive, OneView,
       cartas de constancia y actas UCACUE.
@@ -401,3 +413,4 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-11-30: pedido de Jorge: firma de autor **JanOceans** (olas verdes, "Jan" en verde) con "JAT – Jorge Andrés Toledo · Cuenca, Ecuador · mes y año de desarrollo" al pie de la pantalla. Personal (Jul 2026), PC, Venta, Revisión, Sacar mercadería y Guía (Nov 2026). En Personal, Venta y PC va al final del menú lateral; en las demás, al final de la página.
 - 2026-11-30: pedido de Jorge: la firma JanOceans va dentro de una tarjeta blanca (letra oscura, "Jan" en verde), también en las apps de fondo oscuro.
 - 2026-12-01: kardex actualizado con el Excel de inventario del 27-11-2026: 29.341 códigos (164 nuevos, 8 que ya no están), 57 nombres corregidos y las MacBook M5 juntas en LAPTOP (Revisar, Sacar, Revisión de Mercadería, Kardex y APK).
+- 2026-12-07: PC y Venta abren siempre la versión más nueva del egreso entre las carpetas Egresos de la carpeta de trabajo (PC y celular/OneSync); app de PC con botón "Buscar actualización" y aviso de versión nueva.

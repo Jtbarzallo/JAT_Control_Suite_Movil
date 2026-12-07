@@ -5792,6 +5792,153 @@ tr.cat-header td { background:#1a3a5c !important; color:#fff !important; font-we
 })();
 </script>
 
+<script>
+/* ===== JAT Versión más nueva del egreso (7 dic 2026, pedido de Jorge) =====
+   El mismo egreso puede estar en varias carpetas de la carpeta de trabajo con el mismo nombre:
+   REVISION DIGITAL › Egresos (lo guardó la PC) y REVISION DIGITAL › REVISIONES POR LOCAL › Egresos
+   o › CELULAR › Egresos (lo subió OneSync desde el celular). Al abrir un egreso (desde la lista o con
+   "Abrir egreso guardado") el programa busca en todas esas carpetas Egresos y abre la versión con el
+   último avance real (la última marca, desmarcado o cierre), no la última vez que se abrió.
+   Si la versión de la carpeta es más nueva, reemplaza la del programa y lo avisa.
+   No cambia nada de lo que ya funciona: si no hay carpeta, no hay permiso o tarda, abre como antes. */
+(function () {
+  if (typeof cargarEgresoParaVerificar !== 'function' || typeof aplicarEgresoCargado !== 'function') return;
+  const SALTAR = /^(backups|reportes|imprimir|config|node_modules|\..*)$/i;
+  const PROFUNDIDAD = 4, MAX_ARCHIVOS = 600, ESPERA_MAX = 8000;
+  const cache = new Map(); // ruta -> { mod, tam, egreso }
+  const z = n => String(n).padStart(2, '0');
+  const fh = t => { const d = new Date(t); return z(d.getDate()) + '/' + z(d.getMonth() + 1) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); };
+  const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase();
+
+  // Último avance real: la marca, desmarcado o cierre más reciente (no cuenta abrir ni "ya fue marcado").
+  function ultimoAvance(e) {
+    let t = 0;
+    const ver = v => { const n = Date.parse(v || ''); if (!isNaN(n) && n > t) t = n; };
+    (e && Array.isArray(e.productos) ? e.productos : []).forEach(p => {
+      (p && Array.isArray(p.historialMovimientos) ? p.historialMovimientos : []).forEach(m => {
+        if (m && m.tipo !== 'intento_repetido') ver(m.fecha);
+      });
+    });
+    if (e) ver(e.fechaCierre);
+    return t;
+  }
+  function conteo(e) {
+    let ver = 0, tot = 0;
+    (e && Array.isArray(e.productos) ? e.productos : []).forEach(p => {
+      const ex = parseFloat(String(p.expectedQty ?? p.cantidad ?? 1).replace(',', '.'));
+      const vq = parseFloat(String(p.verifiedQty ?? (p.verified ? ex : 0)).replace(',', '.'));
+      const exOk = (!isNaN(ex) && ex > 0) ? ex : 1;
+      tot += exOk; ver += Math.min(exOk, (!isNaN(vq) && vq > 0) ? vq : 0);
+    });
+    return { ver, tot };
+  }
+  function mismoEgreso(a, b) {
+    if (!a || !b) return false;
+    if (a.id && b.id && String(a.id) === String(b.id)) return true;
+    if (a.secuencial && b.secuencial && norm(a.secuencial) === norm(b.secuencial)) return true;
+    if (a.nombre && b.nombre && norm(a.nombre) === norm(b.nombre)) return true;
+    return false;
+  }
+
+  // Lee todos los .hat de las carpetas "Egresos" dentro de la carpeta de trabajo (sin pedir permisos).
+  async function leerVersiones() {
+    if (typeof isAndroidBridge === 'function' && isAndroidBridge()) return [];
+    if (typeof oneDriveDirHandle === 'undefined' || !oneDriveDirHandle) return [];
+    try { if ((await oneDriveDirHandle.queryPermission({ mode: 'readwrite' })) !== 'granted') return []; } catch (_) { return []; }
+    const lista = [];
+    let leidos = 0;
+    async function recorrer(dir, ruta, nivel, esEgresos) {
+      if (nivel > PROFUNDIDAD || leidos >= MAX_ARCHIVOS) return;
+      let entradas;
+      try { entradas = dir.entries(); } catch (_) { return; }
+      try {
+        for await (const [nombre, h] of entradas) {
+          if (leidos >= MAX_ARCHIVOS) break;
+          const r = ruta ? ruta + '/' + nombre : nombre;
+          if (h.kind === 'directory') {
+            if (SALTAR.test(nombre)) continue;
+            await recorrer(h, r, nivel + 1, /^egresos$/i.test(nombre));
+          } else if (esEgresos && /\.hat$/i.test(nombre)) {
+            leidos++;
+            try {
+              const f = await h.getFile();
+              const c = cache.get(r);
+              let egreso = (c && c.mod === f.lastModified && c.tam === f.size) ? c.egreso : null;
+              if (!egreso) {
+                const d = JSON.parse(await f.text());
+                egreso = (d && Array.isArray(d.productos)) ? d : null;
+                cache.set(r, { mod: f.lastModified, tam: f.size, egreso });
+              }
+              if (egreso) lista.push({ ruta: r, egreso, avance: ultimoAvance(egreso) });
+            } catch (_) { /* archivo dañado o a medio subir: se ignora */ }
+          }
+        }
+      } catch (_) {}
+    }
+    await recorrer(oneDriveDirHandle, '', 0, false);
+    return lista;
+  }
+
+  // Devuelve la versión de la carpeta con avance más nuevo que "local" (o null si la local ya es la más nueva).
+  async function buscarMasNueva(local) {
+    const tarea = (async () => {
+      const lista = await leerVersiones();
+      const base = ultimoAvance(local);
+      let mejor = null;
+      for (const v of lista) {
+        if (!mismoEgreso(local, v.egreso)) continue;
+        if (v.avance > base && (!mejor || v.avance > mejor.avance)) mejor = v;
+      }
+      return mejor;
+    })();
+    const limite = new Promise(ok => setTimeout(() => ok(null), ESPERA_MAX));
+    try { return await Promise.race([tarea, limite]); } catch (e) { console.warn('Versión más nueva', e); return null; }
+  }
+
+  function avisar(v) {
+    const c = conteo(v.egreso);
+    const carpeta = v.ruta.split('/').slice(0, -1).join(' › ') || 'carpeta de trabajo';
+    const txt = '🔄 Se abrió la versión más nueva de este egreso (' + carpeta + ', último avance ' + fh(v.avance) + '): ' +
+      (typeof formatearQty === 'function' ? formatearQty(c.ver) + ' de ' + formatearQty(c.tot) : c.ver + ' de ' + c.tot) + ' revisados.';
+    try { showAlert(txt, 'success'); } catch (_) {}
+    try { if (typeof hablarHat === 'function') hablarHat('Se abrió la versión más nueva del egreso.', 'info'); } catch (_) {}
+  }
+
+  function reemplazarEnLista(local, nuevo) {
+    const copia = JSON.parse(JSON.stringify(nuevo));
+    copia.id = local.id || copia.id; // mismo egreso: no se duplica en la lista
+    copia.versionTraidaDe = { fecha: new Date().toISOString() };
+    const idx = egresosGuardados.findIndex(e => e === local || (e.id && e.id === local.id));
+    if (idx !== -1) egresosGuardados[idx] = copia; else egresosGuardados.push(copia);
+    guardarEgresosStorage();
+    return copia;
+  }
+
+  let ocupado = false;
+  const _cargar = cargarEgresoParaVerificar;
+  cargarEgresoParaVerificar = async function (id) {
+    const local = egresosGuardados.find(e => e.id === id);
+    if (!local || ocupado) return _cargar.apply(this, arguments);
+    ocupado = true;
+    let v = null;
+    try { v = await buscarMasNueva(local); } finally { ocupado = false; }
+    if (v) { const copia = reemplazarEnLista(local, v.egreso); _cargar.call(this, copia.id); avisar(v); return; }
+    return _cargar.apply(this, arguments);
+  };
+
+  const _aplicar = aplicarEgresoCargado;
+  aplicarEgresoCargado = async function (egreso) {
+    if (!egreso || !Array.isArray(egreso.productos) || ocupado) return _aplicar.apply(this, arguments);
+    ocupado = true;
+    let v = null;
+    try { v = await buscarMasNueva(egreso); } finally { ocupado = false; }
+    if (v) { const r = _aplicar.call(this, JSON.parse(JSON.stringify(v.egreso))); avisar(v); return r; }
+    return _aplicar.apply(this, arguments);
+  };
+
+  window.JATVersionMasNueva = { buscarMasNueva, leerVersiones, ultimoAvance, mismoEgreso };
+})();
+</script>
 <!-- FIRMA-JANOCEANS-INICIO -->
 <div id="firma-janoceans" style="display:flex;align-items:center;justify-content:center;gap:12px;width:fit-content;max-width:calc(100% - 24px);box-sizing:border-box;margin:18px auto 22px;padding:12px 18px;background:#ffffff;color:#1a1a2e;border-radius:14px;box-shadow:0 1px 4px rgba(0,0,0,.18);font-family:system-ui,-apple-system,'Segoe UI',sans-serif;clear:both">
 <svg width="46" height="28" viewBox="0 0 46 28" aria-hidden="true" style="flex:none"><path d="M3 10 q5 -7 10 0 t10 0 t10 0 t10 0" fill="none" stroke="#2EAF6B" stroke-width="3" stroke-linecap="round"/><path d="M3 20 q5 -7 10 0 t10 0 t10 0 t10 0" fill="none" stroke="#2EAF6B" stroke-width="3" stroke-linecap="round" opacity=".5"/></svg>

@@ -1,7 +1,7 @@
 // JAT Control Suite PC — aplicación de escritorio (Windows).
 // Abre el verificador como programa propio y guarda directo en la carpeta de trabajo
 // (OneDrive › BODEGA RICAURTE › REVISION DIGITAL), sin pedir permisos cada vez.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -118,6 +118,90 @@ ipcMain.handle('fs:escribir', (_e, rel, datos) => {
 ipcMain.handle('fs:borrar', (_e, rel, recursivo) => {
   fs.rmSync(ruta(rel), { recursive: !!recursivo, force: false });
   return true;
+});
+
+// ---------------------------------------------------------------- actualización (7 dic 2026)
+// Busca en GitHub Releases la última versión de PC (etiqueta pc-v1.0.N), baja el instalador
+// y lo abre en modo silencioso: se instala encima y el programa se vuelve a abrir solo.
+// Los datos no se tocan: están en la carpeta de OneDrive y en la configuración del usuario.
+const REPO_API = 'https://api.github.com/repos/Jtbarzallo/JAT_Control_Suite_Movil/releases?per_page=60';
+const NOMBRE_INSTALADOR = 'JAT_Control_Suite_PC_Instalador.exe';
+let actualizacionInfo = null;
+let instalando = false;
+
+function numeros(v) { return String(v || '').replace(/^[^0-9]*/, '').split('.').map(n => parseInt(n, 10) || 0); }
+function esMasNueva(a, b) { // a > b
+  const x = numeros(a), y = numeros(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+}
+
+ipcMain.handle('app:version', () => app.getVersion());
+
+ipcMain.handle('app:buscarActualizacion', async () => {
+  const actual = app.getVersion();
+  try {
+    const r = await net.fetch(REPO_API, { headers: { 'User-Agent': 'JAT-Control-Suite-PC', 'Accept': 'application/vnd.github+json' } });
+    if (!r.ok) return { ok: false, actual, error: 'GitHub respondió ' + r.status };
+    const lista = await r.json();
+    let mejor = null;
+    for (const rel of Array.isArray(lista) ? lista : []) {
+      if (!rel || rel.draft || !/^pc-v\d+\.\d+\.\d+$/.test(rel.tag_name || '')) continue;
+      const exe = (rel.assets || []).find(a => a.name === NOMBRE_INSTALADOR);
+      if (!exe) continue;
+      const version = rel.tag_name.replace(/^pc-v/, '');
+      if (!mejor || esMasNueva(version, mejor.version)) {
+        mejor = { version, url: exe.browser_download_url, tamano: exe.size, fecha: rel.published_at };
+      }
+    }
+    if (!mejor) return { ok: false, actual, error: 'No se encontró el instalador en GitHub' };
+    actualizacionInfo = mejor;
+    return { ok: true, actual, nueva: mejor.version, hay: esMasNueva(mejor.version, actual), tamano: mejor.tamano, fecha: mejor.fecha };
+  } catch (e) {
+    return { ok: false, actual, error: 'Sin internet o GitHub no responde' };
+  }
+});
+
+ipcMain.handle('app:instalarActualizacion', async (e) => {
+  if (instalando) return { ok: false, error: 'Ya se está descargando' };
+  const info = actualizacionInfo;
+  if (!info || !esMasNueva(info.version, app.getVersion())) return { ok: false, error: 'No hay versión nueva' };
+  instalando = true;
+  const destino = path.join(app.getPath('temp'), 'JAT_Control_Suite_PC_' + info.version + '.exe');
+  const avisar = (datos) => { try { e.sender.send('app:progresoActualizacion', datos); } catch (_) {} };
+  try {
+    const r = await net.fetch(info.url, { headers: { 'User-Agent': 'JAT-Control-Suite-PC' } });
+    if (!r.ok || !r.body) throw new Error('No se pudo descargar (' + r.status + ')');
+    const total = Number(r.headers.get('content-length')) || info.tamano || 0;
+    const tmp = destino + '.parcial';
+    const salida = fs.createWriteStream(tmp);
+    let bajado = 0, ultimoAviso = 0;
+    const lector = r.body.getReader();
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      bajado += value.length;
+      if (!salida.write(Buffer.from(value))) await new Promise(ok => salida.once('drain', ok));
+      const ahora = Date.now();
+      if (ahora - ultimoAviso > 300) { ultimoAviso = ahora; avisar({ bajado, total }); }
+    }
+    await new Promise((ok, mal) => salida.end(err => (err ? mal(err) : ok())));
+    if (info.tamano && bajado !== info.tamano) throw new Error('La descarga quedó incompleta. Intenta de nuevo.');
+    fs.renameSync(tmp, destino);
+    avisar({ bajado, total, listo: true });
+    // Instalación silenciosa encima de la actual; --force-run vuelve a abrir el programa al terminar.
+    const { spawn } = require('child_process');
+    const p = spawn(destino, ['/S', '--force-run'], { detached: true, stdio: 'ignore' });
+    p.unref();
+    setTimeout(() => app.quit(), 800);
+    return { ok: true };
+  } catch (err) {
+    instalando = false;
+    try { fs.rmSync(destino + '.parcial', { force: true }); } catch (_) {}
+    return { ok: false, error: err.message || String(err) };
+  }
 });
 
 // ---------------------------------------------------------------- ventana
