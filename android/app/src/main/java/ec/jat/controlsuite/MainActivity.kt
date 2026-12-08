@@ -442,9 +442,11 @@ class MainActivity : Activity() {
     private fun lanzarImpresion(adaptador: PrintDocumentAdapter, titulo: String, hoja: String = "A3 v") {
         try {
             val gestor = getSystemService(Context.PRINT_SERVICE) as PrintManager
-            val atributos = PrintAttributes.Builder()
+            // Etiquetas térmicas (Zebra / TSC): sin forzar tamaño ni márgenes, se usa la configuración de la impresora
+            val termica = hoja.startsWith("Z5025") || hoja.startsWith("T100100")
+            val atributos = if (termica) PrintAttributes.Builder().build() else PrintAttributes.Builder()
                 .setMediaSize(tamanoHoja(hoja))
-                .setMinMargins(if (hoja.startsWith("Z5025") || hoja.startsWith("T100100")) PrintAttributes.Margins.NO_MARGINS else PrintAttributes.Margins(300, 300, 300, 300))
+                .setMinMargins(PrintAttributes.Margins(300, 300, 300, 300))
                 .build()
             gestor.print(if (titulo.isEmpty()) "JAT Control Suite" else titulo, adaptador, atributos)
         } catch (e: Exception) {

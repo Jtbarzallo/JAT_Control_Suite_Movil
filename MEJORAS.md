@@ -430,3 +430,7 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   producto (por defecto) o una por unidad; todos, solo verificados o solo pendientes; vista previa con contador de etiquetas;
   impresora recordada por rollo en la app de PC (Zebra para 50 × 25, TSC para 100 × 100), sin márgenes. Barras en puntos enteros
   de 203 dpi para que la pistola las lea. Productos sin código salen con "SIN CÓDIGO". Aviso antes de imprimir más de 300.
+- 2026-12-08: pedido de Jorge: en la **TSC 100 × 100 mm** salen **varios sellos por etiqueta para cortar** (líneas punteadas):
+  8 sellos de 5 × 2,5 cm (por defecto), 4 de 5 × 5 cm o 1 etiqueta grande; la vista previa cuenta sellos y etiquetas.
+  Las **etiquetas térmicas (Zebra y TSC) se imprimen con la configuración de la impresora**: el programa ya no fuerza tamaño
+  ni márgenes (ni en la app de PC, ni en la ventana de impresión, ni en la APK).

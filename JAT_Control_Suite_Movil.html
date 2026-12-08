@@ -3275,7 +3275,7 @@
     // "Como antes (A3)" vuelve a la hoja A3 vertical de siempre.
     const JAT_FI_KEY = 'jat_forma_impresion', JAT_REG_KEY = 'jat_registro_impresiones';
     const JAT_FI_DEF = { tipo: 'lista', hoja: 'A3', orient: 'v', letra: 'normal', productos: 'todos', firmas: false, codigoEgreso: false, ahorro: false, impresora: '',
-        rollo: 'z5025', copias: 'producto', impRollo: { z5025: '', t100100: '' },
+        rollo: 'z5025', copias: 'producto', sellos: 8, impRollo: { z5025: '', t100100: '' },
         cols: { cod: true, cant: true, est: true, fe: true, ho: true, obs: true } };
     const JAT_HOJAS = { A3: [297, 420, 'A3'], A4: [210, 297, 'A4'], CARTA: [215.9, 279.4, 'Carta'], OFICIO: [215.9, 330.2, 'Oficio'] };
     const JAT_LETRAS = { pequena: [12, 10, 'Pequeña', 56], normal: [14, 12, 'Normal', 64], grande: [17, 14, 'Grande', 78], muygrande: [20, 16, 'Muy grande', 92] };
@@ -3287,6 +3287,7 @@
         if (f.tipo === 'lista' || f.tipo === 'etiquetas' || f.tipo === 'termica') r.tipo = f.tipo;
         if (f.rollo === 'z5025' || f.rollo === 't100100') r.rollo = f.rollo;
         if (f.copias === 'producto' || f.copias === 'unidad') r.copias = f.copias;
+        if ([1, 4, 8].includes(Number(f.sellos))) r.sellos = Number(f.sellos);
         if (f.impRollo && typeof f.impRollo === 'object') Object.keys(r.impRollo).forEach(k => { if (typeof f.impRollo[k] === 'string') r.impRollo[k] = f.impRollo[k].slice(0, 200); });
         if (JAT_HOJAS[f.hoja]) r.hoja = f.hoja;
         if (f.orient === 'h' || f.orient === 'v') r.orient = f.orient;
@@ -3340,7 +3341,7 @@
     window.jatRegistrarImpresion = jatRegistrarImpresion;
     function jatTextoForma(f) {
         const H = JAT_HOJAS[f.hoja];
-        if (f.tipo === 'termica') return 'Etiquetas térmicas · ' + (f.rollo === 't100100' ? 'TSC 100 × 100 mm' : 'Zebra 50 × 25 mm') + ' · ' + (f.copias === 'unidad' ? 'una por unidad' : 'una por producto') +
+        if (f.tipo === 'termica') return 'Etiquetas térmicas · ' + (f.rollo === 't100100' ? 'TSC 100 × 100 mm (' + (f.sellos === 1 ? '1 etiqueta grande' : f.sellos + ' sellos para cortar') + ')' : 'Zebra 50 × 25 mm') + ' · ' + (f.copias === 'unidad' ? 'una por unidad' : 'una por producto') +
             (f.productos === 'verificados' ? ' · solo verificados' : f.productos === 'pendientes' ? ' · solo pendientes' : '');
         return (f.tipo === 'etiquetas' ? 'Etiquetas' : 'Lista') + ' · ' + H[2] + ' ' + (f.orient === 'h' ? 'horizontal' : 'vertical') + ' · letra ' + JAT_LETRAS[f.letra][2].toLowerCase() +
             (f.productos === 'verificados' ? ' · solo verificados' : f.productos === 'pendientes' ? ' · solo pendientes' : '') +
@@ -3548,6 +3549,9 @@
         for (const mod of [0.5, 0.375, 0.25, 0.125]) if (mod <= maxMod && mods * mod <= anchoMm) return mod;
         return 0.125;
     }
+    // Sellos por etiqueta en la TSC 100 × 100 mm (8 dic 2026): varios sellos con líneas punteadas para cortar.
+    //   8 = sellos de 50 × 25 mm (2 × 4) · 4 = sellos de 50 × 50 mm (2 × 2) · 1 = etiqueta grande completa
+    const JAT_SELLOS = { 8: { cols: 2, filas: 4, txt: '8 sellos de 5 × 2,5 cm' }, 4: { cols: 2, filas: 2, txt: '4 sellos de 5 × 5 cm' }, 1: { cols: 1, filas: 1, txt: '1 etiqueta grande' } };
     function jatEtiquetasTermicas(opts, f) {
         f = jatFormaLimpia(f);
         const D = jatDatosHojaEgreso(opts);
@@ -3555,40 +3559,59 @@
         if (f.productos === 'verificados') filas = filas.filter(x => x.ok);
         else if (f.productos === 'pendientes') filas = filas.filter(x => !x.ok);
         if (!filas.length) return null;
-        const RO = JAT_ROLLOS[f.rollo], chico = f.rollo === 'z5025';
+        const RO = JAT_ROLLOS[f.rollo];
+        const S = f.rollo === 't100100' ? JAT_SELLOS[f.sellos] : { cols: 1, filas: 1 };
+        const porHoja = S.cols * S.filas;
+        const cw = RO.ancho / S.cols, ch = RO.alto / S.filas;           // tamaño de cada sello (mm)
+        const modo = cw <= 50 && ch <= 25 ? 'chico' : cw <= 50 ? 'medio' : 'grande';
         const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const lista = [];
         filas.forEach(x => {
             const veces = f.copias === 'unidad' ? Math.max(1, Math.min(999, Math.round(Number(x.esp) || 1))) : 1;
             for (let i = 1; i <= veces; i++) lista.push([x, i, veces]);
         });
-        const util = RO.ancho - (chico ? 3 : 8);
-        const etqs = lista.map(([x, i, veces]) => {
+        const util = cw - (modo === 'grande' ? 8 : 3);
+        const sello = ([x, i, veces]) => {
             const cod = String(x.cod || '').trim();
-            const barras = cod ? jatSvgBarras(cod, chico ? 9 : 28, jatModuloTermico(cod, util, chico ? 0.25 : 0.5)) : '<div class="sin">SIN CÓDIGO</div>';
-            if (chico) return '<div class="lbl"><div class="p">' + e(x.desc) + '</div>' + barras + '<div class="k">' + e(cod) + (veces > 1 ? ' · ' + i + '/' + veces : '') + '</div></div>';
-            return '<div class="lbl"><div class="eg">' + e(D.nombre) + '</div><div class="p">' + e(x.desc) + '</div>' + barras +
+            const alto = modo === 'chico' ? 9 : modo === 'medio' ? 18 : 28, maxMod = modo === 'chico' ? 0.25 : modo === 'medio' ? 0.375 : 0.5;
+            const barras = cod ? jatSvgBarras(cod, alto, jatModuloTermico(cod, util, maxMod)) : '<div class="sin">SIN CÓDIGO</div>';
+            if (modo !== 'grande') return '<div class="lbl ' + modo + '"><div class="p">' + e(x.desc) + '</div>' + barras + '<div class="k">' + e(cod) + (veces > 1 ? ' <span class="u">· ' + i + '/' + veces + '</span>' : '') + '</div></div>';
+            return '<div class="lbl grande"><div class="eg">' + e(D.nombre) + '</div><div class="p">' + e(x.desc) + '</div>' + barras +
                 '<div class="k">' + e(cod) + '</div><div class="m"><span>Cant. ' + e(x.cant) + '</span><span>' + (veces > 1 ? 'Unidad ' + i + ' de ' + veces : '#' + e(x.n)) + '</span></div>' +
                 (x.obs ? '<div class="obs">' + e(x.obs) + '</div>' : '') + '</div>';
-        }).join('');
-        const html = `<!DOCTYPE html><html lang="es" data-hojas="${lista.length}"><head><meta charset="utf-8"><meta name="jat-hoja" content="${RO.meta} v"><title>Etiquetas ${e(D.nombre)}</title>
+        };
+        const hojas = [];
+        for (let k = 0; k < lista.length; k += porHoja) hojas.push('<div class="pag">' + lista.slice(k, k + porHoja).map(sello).join('') + '</div>');
+        const corte = porHoja > 1;
+        // Sin "size" en @page: se usa el tamaño de etiqueta configurado en la impresora (pedido de Jorge)
+        const html = `<!DOCTYPE html><html lang="es" data-hojas="${lista.length}" data-paginas="${hojas.length}"><head><meta charset="utf-8"><meta name="jat-hoja" content="${RO.meta} v"><title>Etiquetas ${e(D.nombre)}</title>
         <style>
             *{box-sizing:border-box}
-            @page{size:${RO.ancho}mm ${RO.alto}mm;margin:0}
+            @page{margin:0}
             html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-            .lbl{width:${RO.ancho}mm;height:${RO.alto}mm;overflow:hidden;padding:${chico ? '1.2mm 1.5mm' : '4mm'};display:flex;flex-direction:column;align-items:center;justify-content:${chico ? 'space-between' : 'flex-start'};gap:${chico ? '0.5mm' : '3mm'};break-after:page;page-break-after:always}
-            .lbl:last-child{break-after:auto;page-break-after:auto}
-            .p{width:100%;font-weight:800;text-align:center;line-height:1.1;font-size:${chico ? '7.5pt' : '20pt'};display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${chico ? 2 : 4};overflow:hidden;word-break:break-word}
-            .k{font:700 ${chico ? '8pt' : '16pt'} "Courier New",Courier,monospace;text-align:center;letter-spacing:.5px;white-space:nowrap}
+            .pag{width:${RO.ancho}mm;height:${RO.alto}mm;overflow:hidden;display:grid;grid-template-columns:repeat(${S.cols},${cw}mm);grid-template-rows:repeat(${S.filas},${ch}mm);break-after:page;page-break-after:always}
+            .pag:last-child{break-after:auto;page-break-after:auto}
+            .lbl{width:${cw}mm;height:${ch}mm;overflow:hidden;display:flex;flex-direction:column;align-items:center;${corte ? 'outline:0.3mm dashed #000;outline-offset:-0.15mm;' : ''}}
+            .lbl.chico{padding:1.2mm 1.5mm;justify-content:space-between;gap:0.5mm}
+            .lbl.medio{padding:2mm;justify-content:space-between;gap:1mm}
+            .lbl.grande{padding:4mm;justify-content:flex-start;gap:3mm}
+            .p{width:100%;font-weight:800;text-align:center;line-height:1.1;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+            .chico .p{font-size:7.5pt;-webkit-line-clamp:2}
+            .medio .p{font-size:10pt;-webkit-line-clamp:3}
+            .grande .p{font-size:20pt;-webkit-line-clamp:4}
+            .k{font-weight:700;font-family:"Courier New",Courier,monospace;text-align:center;letter-spacing:.3px;max-width:100%;overflow-wrap:anywhere;line-height:1.05}
+            .k .u{white-space:nowrap}
+            .chico .k{font-size:8pt} .medio .k{font-size:10pt} .grande .k{font-size:16pt}
             .eg{width:100%;font-size:11pt;font-weight:700;border-bottom:1px solid #000;padding-bottom:2mm;text-align:center}
             .m{width:100%;display:flex;justify-content:space-between;font-size:14pt;font-weight:800}
             .obs{font-size:11pt;text-align:center}
-            .sin{font-weight:800;font-size:${chico ? '9pt' : '18pt'};border:1px solid #000;padding:1mm 3mm}
+            .sin{font-weight:800;border:1px solid #000;padding:1mm 3mm}
+            .chico .sin{font-size:9pt} .medio .sin{font-size:12pt} .grande .sin{font-size:18pt}
             .barras{margin:0 auto;flex:none}
-            @media screen{body{background:#c9ced6;padding:10px}.lbl{background:#fff;margin:0 auto 10px;outline:1px dashed #555}}
-        </style></head><body>${etqs}</body></html>`;
-        return { html, n: filas.length, etiquetas: lista.length, total: D.filas.length, nombre: D.nombre,
-            pageSize: { width: RO.ancho * 1000, height: RO.alto * 1000 }, horizontal: false, sinMargen: true };
+            @media screen{body{background:#c9ced6;padding:10px}.pag{background:#fff;margin:0 auto 10px;outline:1px solid #555}}
+        </style></head><body>${hojas.join('')}</body></html>`;
+        return { html, n: filas.length, etiquetas: lista.length, paginas: hojas.length, total: D.filas.length, nombre: D.nombre,
+            pageSize: { width: RO.ancho * 1000, height: RO.alto * 1000 }, horizontal: false, porDefecto: true };
     }
 
     // ---------- Imprimir ----------
@@ -3614,7 +3637,7 @@
         };
         if (impUsar && jatHayImpresoraDirecta()) {
             showAlert('🖨️ Enviando a ' + impUsar + '…', 'info');
-            window.jatPC.imprimirDirecto(R.html, { impresora: impUsar, pageSize: R.pageSize, horizontal: R.horizontal, sinMargen: !!R.sinMargen }).then(r => {
+            window.jatPC.imprimirDirecto(R.html, { impresora: impUsar, pageSize: R.pageSize, horizontal: R.horizontal, porDefecto: !!R.porDefecto }).then(r => {
                 if (r && r.ok) { showAlert('🖨️ Enviado a ' + impUsar, 'success'); registro(impUsar, true); }
                 else { registro(impUsar, false); showAlert('No se pudo imprimir en ' + impUsar + (r && r.motivo ? ' (' + r.motivo + ')' : '') + '. Se abre la ventana de impresión.', 'warning'); ventana(); }
             }, () => { registro(impUsar, false); ventana(); });
@@ -3701,6 +3724,8 @@
                 tipos() +
                 '<div class="fi-g"><div class="fi-t">Rollo</div><div class="fi-ops">' +
                     Object.keys(JAT_ROLLOS).map(k => op('rollo', k, '🏷️ ' + JAT_ROLLOS[k].txt, f.rollo === k)).join('') + '</div></div>' +
+                (f.rollo === 't100100' ? '<div class="fi-g"><div class="fi-t">Sellos en cada etiqueta de 10 × 10 cm (para cortar)</div><div class="fi-ops">' +
+                    [8, 4, 1].map(k => op('sellos', String(k), JAT_SELLOS[k].txt, f.sellos === k)).join('') + '</div></div>' : '') +
                 '<div class="fi-g"><div class="fi-t">Cuántas</div><div class="fi-ops">' +
                     op('copias', 'producto', 'Una por producto (' + n + ')', f.copias === 'producto') +
                     op('copias', 'unidad', 'Una por unidad (' + u + ')', f.copias === 'unidad') + '</div></div>' +
@@ -3709,8 +3734,10 @@
                     op('productos', 'verificados', 'Solo verificados (' + nVer + ')', f.productos === 'verificados', !nVer) +
                     op('productos', 'pendientes', 'Solo pendientes (' + nPen + ')', f.productos === 'pendientes', !nPen) + '</div></div>' +
                 imp +
-                '<div class="fi-res">' + cant + ' etiqueta' + (cant === 1 ? '' : 's') + ' de ' + RO.corto + (impG && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(impG) : '') +
-                    '<br><span style="font-weight:700">En la impresora, la etiqueta debe estar configurada en ' + RO.ancho + ' × ' + RO.alto + ' mm.</span></div>' +
+                '<div class="fi-res">' + (f.rollo === 't100100' && f.sellos > 1
+                        ? cant + ' sello' + (cant === 1 ? '' : 's') + ' en ' + Math.ceil(cant / f.sellos) + ' etiqueta' + (Math.ceil(cant / f.sellos) === 1 ? '' : 's') + ' de 10 × 10 cm'
+                        : cant + ' etiqueta' + (cant === 1 ? '' : 's') + ' de ' + RO.corto) + (impG && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(impG) : '') +
+                    '<br><span style="font-weight:700">Se imprime con la configuración de la impresora (tamaño de etiqueta: ' + RO.ancho + ' × ' + RO.alto + ' mm).</span></div>' +
                 acciones();
         }
         function tipos() {
@@ -3810,7 +3837,9 @@
                     fr.style.height = alto + 'px';
                     fr.parentNode.style.height = Math.ceil(alto * escala) + 'px';
                     const nh = d.documentElement.getAttribute('data-hojas') || d.querySelectorAll('.hoja').length;
-                    if (lab) lab.textContent = nh + (termica ? (nh == 1 ? ' etiqueta' : ' etiquetas') : (nh == 1 ? ' hoja' : ' hojas'));
+                    const np = d.documentElement.getAttribute('data-paginas');
+                    if (lab) lab.textContent = termica ? (np && np != nh ? nh + ' sellos · ' + np + (np == 1 ? ' etiqueta' : ' etiquetas') : nh + (nh == 1 ? ' etiqueta' : ' etiquetas'))
+                        : nh + (nh == 1 ? ' hoja' : ' hojas');
                 } catch (_) {}
             };
             const cont = document.createElement('div');
@@ -3847,6 +3876,7 @@
             else if (g === 'impresora') f.impresora = v;
             else if (g === 'improllo') f.impRollo[f.rollo] = v;
             else if (g === 'tipo' || g === 'hoja' || g === 'orient' || g === 'letra' || g === 'productos' || g === 'rollo' || g === 'copias') f[g] = v;
+            else if (g === 'sellos') f.sellos = Number(v);
             else if (a === 'antes') f = Object.assign(jatFormaLimpia(null), { impresora: f.impresora, impRollo: f.impRollo, rollo: f.rollo });
             else if (a === 'cerrar') { cerrar(); return; }
             else if (a === 'imp') { imprimirYa(); return; }

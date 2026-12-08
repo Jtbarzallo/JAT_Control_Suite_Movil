@@ -227,8 +227,10 @@ ipcMain.handle('imp:imprimir', async (_e, html, o) => {
     const pageSize = (tam && typeof tam === 'object') ? { width: Number(tam.width) || 215900, height: Number(tam.height) || 330200 }
       : (['A3', 'A4', 'Letter', 'Legal'].includes(tam) ? tam : 'A3');
     return await new Promise(res => {
-      const op = { silent: true, deviceName: String(o.impresora || ''), printBackground: true, landscape: !!o.horizontal, pageSize };
-      if (o.sinMargen) op.margins = { marginType: 'none' }; // etiquetas térmicas (Zebra / TSC): sin márgenes
+      // Etiquetas térmicas (Zebra / TSC): se imprime con la configuración de la impresora (tamaño y márgenes del controlador)
+      const op = o.porDefecto ? { silent: true, deviceName: String(o.impresora || ''), printBackground: true }
+        : { silent: true, deviceName: String(o.impresora || ''), printBackground: true, landscape: !!o.horizontal, pageSize };
+      if (o.sinMargen && !o.porDefecto) op.margins = { marginType: 'none' };
       w.webContents.print(op,
         (ok, motivo) => res({ ok: !!ok, motivo: motivo ? String(motivo) : '' }));
     });
