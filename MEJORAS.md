@@ -425,3 +425,8 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   pasa a la ventana de impresión de Android. Arreglo: el rótulo "hoja X de Y" ya no tapa la última fila.
 - 2026-12-08: PC: Cartas de constancia y Actas UCACUE pasaron a `modulos/pc-documentos.js` y se cargan solo al abrirlas
   (el programa bajó de 870 KB a 367 KB y abre más rápido). La app de PC las lleva dentro (sin internet).
+- 2026-12-08: pedido de Jorge: **etiquetas térmicas** para la **Zebra ZD220 (rollo 50 × 25 mm)** y la **TSC TE200 (rollo 100 × 100 mm)**,
+  con el código de barras (Code 128) de cada producto del egreso, en la forma de impresión (PC, Personal, Venta y APK). Una por
+  producto (por defecto) o una por unidad; todos, solo verificados o solo pendientes; vista previa con contador de etiquetas;
+  impresora recordada por rollo en la app de PC (Zebra para 50 × 25, TSC para 100 × 100), sin márgenes. Barras en puntos enteros
+  de 203 dpi para que la pistola las lea. Productos sin código salen con "SIN CÓDIGO". Aviso antes de imprimir más de 300.

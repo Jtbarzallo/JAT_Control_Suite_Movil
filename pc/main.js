@@ -227,7 +227,9 @@ ipcMain.handle('imp:imprimir', async (_e, html, o) => {
     const pageSize = (tam && typeof tam === 'object') ? { width: Number(tam.width) || 215900, height: Number(tam.height) || 330200 }
       : (['A3', 'A4', 'Letter', 'Legal'].includes(tam) ? tam : 'A3');
     return await new Promise(res => {
-      w.webContents.print({ silent: true, deviceName: String(o.impresora || ''), printBackground: true, landscape: !!o.horizontal, pageSize },
+      const op = { silent: true, deviceName: String(o.impresora || ''), printBackground: true, landscape: !!o.horizontal, pageSize };
+      if (o.sinMargen) op.margins = { marginType: 'none' }; // etiquetas térmicas (Zebra / TSC): sin márgenes
+      w.webContents.print(op,
         (ok, motivo) => res({ ok: !!ok, motivo: motivo ? String(motivo) : '' }));
     });
   } catch (err) {

@@ -431,8 +431,11 @@ class MainActivity : Activity() {
             "A4" -> PrintAttributes.MediaSize.ISO_A4
             "CARTA" -> PrintAttributes.MediaSize.NA_LETTER
             "OFICIO" -> PrintAttributes.MediaSize("JAT_OFICIO", "Oficio", 8500, 13000)
+            "Z5025" -> PrintAttributes.MediaSize("JAT_Z5025", "Etiqueta 50 × 25 mm", 1969, 984)
+            "T100100" -> PrintAttributes.MediaSize("JAT_T100100", "Etiqueta 100 × 100 mm", 3937, 3937)
             else -> PrintAttributes.MediaSize.ISO_A3
         }
+        if (p.getOrNull(0) == "Z5025") return base // etiqueta: tal cual (más ancha que alta)
         return if (p.getOrNull(1) == "H") base.asLandscape() else base.asPortrait()
     }
 
@@ -441,7 +444,7 @@ class MainActivity : Activity() {
             val gestor = getSystemService(Context.PRINT_SERVICE) as PrintManager
             val atributos = PrintAttributes.Builder()
                 .setMediaSize(tamanoHoja(hoja))
-                .setMinMargins(PrintAttributes.Margins(300, 300, 300, 300))
+                .setMinMargins(if (hoja.startsWith("Z5025") || hoja.startsWith("T100100")) PrintAttributes.Margins.NO_MARGINS else PrintAttributes.Margins(300, 300, 300, 300))
                 .build()
             gestor.print(if (titulo.isEmpty()) "JAT Control Suite" else titulo, adaptador, atributos)
         } catch (e: Exception) {

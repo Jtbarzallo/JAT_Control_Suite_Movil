@@ -3256,7 +3256,8 @@
                 cant: formatearQty(getVerifiedQty(p)) + ' / ' + formatearQty(getExpectedQty(p)),
                 ok: isProductoVerificado(p),
                 fecha: fh ? (k > 0 ? fh.slice(0, k) : fh) : '', hora: (fh && k > 0) ? fh.slice(k + 1) : '',
-                obs: String(p.seriesTexto || p.observacion || '').replace(/\s*\n\s*/g, ' · ').trim()
+                obs: String(p.seriesTexto || p.observacion || '').replace(/\s*\n\s*/g, ' · ').trim(),
+                esp: getExpectedQty(p)
             };
         });
         return { nombre, o, d, hoy: ahora.split(' ')[0], badge: revisado ? 'REVISADO 100 % · ' + ahora : pct + ' % REVISADO', filas };
@@ -3274,6 +3275,7 @@
     // "Como antes (A3)" vuelve a la hoja A3 vertical de siempre.
     const JAT_FI_KEY = 'jat_forma_impresion', JAT_REG_KEY = 'jat_registro_impresiones';
     const JAT_FI_DEF = { tipo: 'lista', hoja: 'A3', orient: 'v', letra: 'normal', productos: 'todos', firmas: false, codigoEgreso: false, ahorro: false, impresora: '',
+        rollo: 'z5025', copias: 'producto', impRollo: { z5025: '', t100100: '' },
         cols: { cod: true, cant: true, est: true, fe: true, ho: true, obs: true } };
     const JAT_HOJAS = { A3: [297, 420, 'A3'], A4: [210, 297, 'A4'], CARTA: [215.9, 279.4, 'Carta'], OFICIO: [215.9, 330.2, 'Oficio'] };
     const JAT_LETRAS = { pequena: [12, 10, 'Pequeña', 56], normal: [14, 12, 'Normal', 64], grande: [17, 14, 'Grande', 78], muygrande: [20, 16, 'Muy grande', 92] };
@@ -3282,7 +3284,10 @@
     function jatFormaLimpia(f) {
         f = (f && typeof f === 'object') ? f : {};
         const r = JSON.parse(JSON.stringify(JAT_FI_DEF));
-        if (f.tipo === 'lista' || f.tipo === 'etiquetas') r.tipo = f.tipo;
+        if (f.tipo === 'lista' || f.tipo === 'etiquetas' || f.tipo === 'termica') r.tipo = f.tipo;
+        if (f.rollo === 'z5025' || f.rollo === 't100100') r.rollo = f.rollo;
+        if (f.copias === 'producto' || f.copias === 'unidad') r.copias = f.copias;
+        if (f.impRollo && typeof f.impRollo === 'object') Object.keys(r.impRollo).forEach(k => { if (typeof f.impRollo[k] === 'string') r.impRollo[k] = f.impRollo[k].slice(0, 200); });
         if (JAT_HOJAS[f.hoja]) r.hoja = f.hoja;
         if (f.orient === 'h' || f.orient === 'v') r.orient = f.orient;
         if (JAT_LETRAS[f.letra]) r.letra = f.letra;
@@ -3335,6 +3340,8 @@
     window.jatRegistrarImpresion = jatRegistrarImpresion;
     function jatTextoForma(f) {
         const H = JAT_HOJAS[f.hoja];
+        if (f.tipo === 'termica') return 'Etiquetas térmicas · ' + (f.rollo === 't100100' ? 'TSC 100 × 100 mm' : 'Zebra 50 × 25 mm') + ' · ' + (f.copias === 'unidad' ? 'una por unidad' : 'una por producto') +
+            (f.productos === 'verificados' ? ' · solo verificados' : f.productos === 'pendientes' ? ' · solo pendientes' : '');
         return (f.tipo === 'etiquetas' ? 'Etiquetas' : 'Lista') + ' · ' + H[2] + ' ' + (f.orient === 'h' ? 'horizontal' : 'vertical') + ' · letra ' + JAT_LETRAS[f.letra][2].toLowerCase() +
             (f.productos === 'verificados' ? ' · solo verificados' : f.productos === 'pendientes' ? ' · solo pendientes' : '') +
             (f.firmas ? ' · firmas' : '') + (f.codigoEgreso ? ' · código del egreso' : '') + (f.ahorro ? ' · ahorro de tinta' : '');
@@ -3529,15 +3536,73 @@
         return { html, n: filas.length, total: D.filas.length, nombre: D.nombre, pageSize: f.hoja === 'OFICIO' ? { width: 215900, height: 330200 } : (f.hoja === 'CARTA' ? 'Letter' : f.hoja), horizontal: hor };
     }
 
+    // ---------- Etiquetas térmicas (8 dic 2026): Zebra ZD220 (50 × 25 mm) y TSC TE200 (100 × 100 mm) ----------
+    // Una etiqueta por página del tamaño del rollo, con el código de barras de cada producto (el mismo código del egreso).
+    const JAT_ROLLOS = {
+        z5025: { ancho: 50, alto: 25, txt: 'Zebra ZD220 · 50 × 25 mm', corto: 'Zebra 50 × 25 mm', meta: 'Z5025' },
+        t100100: { ancho: 100, alto: 100, txt: 'TSC TE200 · 100 × 100 mm', corto: 'TSC 100 × 100 mm', meta: 'T100100' }
+    };
+    // Barra más fina en puntos enteros de 203 dpi (0,125 mm) para que la pistola la lea bien
+    function jatModuloTermico(texto, anchoMm, maxMod) {
+        const mods = jatCode128(texto).length + 20;
+        for (const mod of [0.5, 0.375, 0.25, 0.125]) if (mod <= maxMod && mods * mod <= anchoMm) return mod;
+        return 0.125;
+    }
+    function jatEtiquetasTermicas(opts, f) {
+        f = jatFormaLimpia(f);
+        const D = jatDatosHojaEgreso(opts);
+        let filas = D.filas;
+        if (f.productos === 'verificados') filas = filas.filter(x => x.ok);
+        else if (f.productos === 'pendientes') filas = filas.filter(x => !x.ok);
+        if (!filas.length) return null;
+        const RO = JAT_ROLLOS[f.rollo], chico = f.rollo === 'z5025';
+        const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const lista = [];
+        filas.forEach(x => {
+            const veces = f.copias === 'unidad' ? Math.max(1, Math.min(999, Math.round(Number(x.esp) || 1))) : 1;
+            for (let i = 1; i <= veces; i++) lista.push([x, i, veces]);
+        });
+        const util = RO.ancho - (chico ? 3 : 8);
+        const etqs = lista.map(([x, i, veces]) => {
+            const cod = String(x.cod || '').trim();
+            const barras = cod ? jatSvgBarras(cod, chico ? 9 : 28, jatModuloTermico(cod, util, chico ? 0.25 : 0.5)) : '<div class="sin">SIN CÓDIGO</div>';
+            if (chico) return '<div class="lbl"><div class="p">' + e(x.desc) + '</div>' + barras + '<div class="k">' + e(cod) + (veces > 1 ? ' · ' + i + '/' + veces : '') + '</div></div>';
+            return '<div class="lbl"><div class="eg">' + e(D.nombre) + '</div><div class="p">' + e(x.desc) + '</div>' + barras +
+                '<div class="k">' + e(cod) + '</div><div class="m"><span>Cant. ' + e(x.cant) + '</span><span>' + (veces > 1 ? 'Unidad ' + i + ' de ' + veces : '#' + e(x.n)) + '</span></div>' +
+                (x.obs ? '<div class="obs">' + e(x.obs) + '</div>' : '') + '</div>';
+        }).join('');
+        const html = `<!DOCTYPE html><html lang="es" data-hojas="${lista.length}"><head><meta charset="utf-8"><meta name="jat-hoja" content="${RO.meta} v"><title>Etiquetas ${e(D.nombre)}</title>
+        <style>
+            *{box-sizing:border-box}
+            @page{size:${RO.ancho}mm ${RO.alto}mm;margin:0}
+            html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+            .lbl{width:${RO.ancho}mm;height:${RO.alto}mm;overflow:hidden;padding:${chico ? '1.2mm 1.5mm' : '4mm'};display:flex;flex-direction:column;align-items:center;justify-content:${chico ? 'space-between' : 'flex-start'};gap:${chico ? '0.5mm' : '3mm'};break-after:page;page-break-after:always}
+            .lbl:last-child{break-after:auto;page-break-after:auto}
+            .p{width:100%;font-weight:800;text-align:center;line-height:1.1;font-size:${chico ? '7.5pt' : '20pt'};display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${chico ? 2 : 4};overflow:hidden;word-break:break-word}
+            .k{font:700 ${chico ? '8pt' : '16pt'} "Courier New",Courier,monospace;text-align:center;letter-spacing:.5px;white-space:nowrap}
+            .eg{width:100%;font-size:11pt;font-weight:700;border-bottom:1px solid #000;padding-bottom:2mm;text-align:center}
+            .m{width:100%;display:flex;justify-content:space-between;font-size:14pt;font-weight:800}
+            .obs{font-size:11pt;text-align:center}
+            .sin{font-weight:800;font-size:${chico ? '9pt' : '18pt'};border:1px solid #000;padding:1mm 3mm}
+            .barras{margin:0 auto;flex:none}
+            @media screen{body{background:#c9ced6;padding:10px}.lbl{background:#fff;margin:0 auto 10px;outline:1px dashed #555}}
+        </style></head><body>${etqs}</body></html>`;
+        return { html, n: filas.length, etiquetas: lista.length, total: D.filas.length, nombre: D.nombre,
+            pageSize: { width: RO.ancho * 1000, height: RO.alto * 1000 }, horizontal: false, sinMargen: true };
+    }
+
     // ---------- Imprimir ----------
     function jatHayImpresoraDirecta() { return !!(window.jatPC && typeof window.jatPC.imprimirDirecto === 'function' && typeof window.jatPC.impresoras === 'function'); }
 
     function jatImprimirConForma(opts, f) {
         f = jatFormaLimpia(f);
-        const R = jatHtmlHoja(opts, f);
+        const termica = f.tipo === 'termica';
+        const R = termica ? jatEtiquetasTermicas(opts, f) : jatHtmlHoja(opts, f);
         if (!R) { showAlert('No hay productos para imprimir con esa elección', 'warning'); return false; }
+        if (termica && R.etiquetas > 300 && !confirm('Se van a imprimir ' + R.etiquetas + ' etiquetas. ¿Seguro?')) return false;
+        const impUsar = termica ? (f.impRollo[f.rollo] || '') : f.impresora;
         const egId = (currentEgreso && currentEgreso.id) || null;
-        const registro = (donde, ok) => jatRegistrarImpresion({ egreso: R.nombre, egresoId: egId, forma: jatTextoForma(f), productos: R.n + ' de ' + R.total, impresora: donde, estado: ok ? 'enviado' : 'falló' });
+        const registro = (donde, ok) => jatRegistrarImpresion({ egreso: R.nombre, egresoId: egId, forma: jatTextoForma(f), productos: R.n + ' de ' + R.total + (termica ? ' (' + R.etiquetas + ' etiquetas)' : ''), impresora: donde, estado: ok ? 'enviado' : 'falló' });
         const ventana = () => {
             const w = window.open('', '_blank');
             if (!w) { showAlert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.', 'warning'); return false; }
@@ -3547,12 +3612,12 @@
             registro('ventana de impresión', true);
             return true;
         };
-        if (f.impresora && jatHayImpresoraDirecta()) {
-            showAlert('🖨️ Enviando a ' + f.impresora + '…', 'info');
-            window.jatPC.imprimirDirecto(R.html, { impresora: f.impresora, pageSize: R.pageSize, horizontal: R.horizontal }).then(r => {
-                if (r && r.ok) { showAlert('🖨️ Enviado a ' + f.impresora, 'success'); registro(f.impresora, true); }
-                else { registro(f.impresora, false); showAlert('No se pudo imprimir en ' + f.impresora + (r && r.motivo ? ' (' + r.motivo + ')' : '') + '. Se abre la ventana de impresión.', 'warning'); ventana(); }
-            }, () => { registro(f.impresora, false); ventana(); });
+        if (impUsar && jatHayImpresoraDirecta()) {
+            showAlert('🖨️ Enviando a ' + impUsar + '…', 'info');
+            window.jatPC.imprimirDirecto(R.html, { impresora: impUsar, pageSize: R.pageSize, horizontal: R.horizontal, sinMargen: !!R.sinMargen }).then(r => {
+                if (r && r.ok) { showAlert('🖨️ Enviado a ' + impUsar, 'success'); registro(impUsar, true); }
+                else { registro(impUsar, false); showAlert('No se pudo imprimir en ' + impUsar + (r && r.motivo ? ' (' + r.motivo + ')' : '') + '. Se abre la ventana de impresión.', 'warning'); ventana(); }
+            }, () => { registro(impUsar, false); ventana(); });
             return true;
         }
         return ventana();
@@ -3582,6 +3647,8 @@
         let f = jatFormaLeer(), impresoras = null, verRegistro = false, buscarReg = '';
         const D0 = jatDatosHojaEgreso(opts);
         const nTodos = D0.filas.length, nVer = D0.filas.filter(x => x.ok).length, nPen = nTodos - nVer;
+        const unid = l => l.reduce((s, x) => s + Math.max(1, Math.min(999, Math.round(Number(x.esp) || 1))), 0);
+        const uTodos = unid(D0.filas), uVer = unid(D0.filas.filter(x => x.ok)), uPen = unid(D0.filas.filter(x => !x.ok));
         const m = document.createElement('div');
         m.id = 'jatFormaImp';
         m.innerHTML = '<style>' +
@@ -3618,7 +3685,47 @@
         const op = (grupo, val, txt, sel, dis) => '<button type="button" class="fi-op" data-g="' + grupo + '" data-v="' + e(val) + '" aria-pressed="' + (sel ? 'true' : 'false') + '"' + (dis ? ' disabled' : '') + '>' + txt + '</button>';
         let tPrev = null, ultimoHtml = '';
 
+        function opcionesTermica() {
+            const n = f.productos === 'verificados' ? nVer : f.productos === 'pendientes' ? nPen : nTodos;
+            const u = f.productos === 'verificados' ? uVer : f.productos === 'pendientes' ? uPen : uTodos;
+            const cant = f.copias === 'unidad' ? u : n, RO = JAT_ROLLOS[f.rollo], impG = f.impRollo[f.rollo] || '';
+            let imp = '';
+            if (jatHayImpresoraDirecta()) {
+                imp = '<div class="fi-g"><div class="fi-t">Impresora para ' + RO.corto + '</div><div class="fi-ops">' + op('improllo', '', 'Elegir cada vez (ventana de Windows)', !impG) +
+                    (impresoras === null ? '<span style="font-weight:800;align-self:center">Buscando impresoras…</span>' :
+                        impresoras.map(p => op('improllo', p.nombre, '🖨️ ' + e(p.visible), impG === p.nombre)).join('')) + '</div>' +
+                    (impG && impresoras && !impresoras.some(p => p.nombre === impG) ? '<div class="fi-av" style="font-weight:800;margin-top:4px">⚠ La impresora guardada (' + e(impG) + ') no está conectada: se abrirá la ventana de Windows.</div>' : '') + '</div>';
+            }
+            return '<h3>🖨️ ¿Cómo quieres imprimir?</h3>' +
+                '<div class="fi-sub">Etiquetas con el código de barras de cada producto. Mira la vista previa y toca IMPRIMIR.</div>' +
+                tipos() +
+                '<div class="fi-g"><div class="fi-t">Rollo</div><div class="fi-ops">' +
+                    Object.keys(JAT_ROLLOS).map(k => op('rollo', k, '🏷️ ' + JAT_ROLLOS[k].txt, f.rollo === k)).join('') + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Cuántas</div><div class="fi-ops">' +
+                    op('copias', 'producto', 'Una por producto (' + n + ')', f.copias === 'producto') +
+                    op('copias', 'unidad', 'Una por unidad (' + u + ')', f.copias === 'unidad') + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Productos</div><div class="fi-ops">' +
+                    op('productos', 'todos', 'Todos (' + nTodos + ')', f.productos === 'todos') +
+                    op('productos', 'verificados', 'Solo verificados (' + nVer + ')', f.productos === 'verificados', !nVer) +
+                    op('productos', 'pendientes', 'Solo pendientes (' + nPen + ')', f.productos === 'pendientes', !nPen) + '</div></div>' +
+                imp +
+                '<div class="fi-res">' + cant + ' etiqueta' + (cant === 1 ? '' : 's') + ' de ' + RO.corto + (impG && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(impG) : '') +
+                    '<br><span style="font-weight:700">En la impresora, la etiqueta debe estar configurada en ' + RO.ancho + ' × ' + RO.alto + ' mm.</span></div>' +
+                acciones();
+        }
+        function tipos() {
+            return '<div class="fi-g"><div class="fi-t">Qué imprimir</div><div class="fi-ops">' +
+                op('tipo', 'lista', '📋 Lista del egreso', f.tipo === 'lista') + op('tipo', 'etiquetas', '📄 Etiquetas en hoja (A4, Carta…)', f.tipo === 'etiquetas') +
+                op('tipo', 'termica', '🏷️ Etiquetas térmicas (Zebra / TSC)', f.tipo === 'termica') + '</div></div>';
+        }
+        function acciones() {
+            return '<div class="fi-acc"><button type="button" class="fi-imp" data-a="imp">🖨️ IMPRIMIR</button>' +
+                '<button type="button" class="fi-sec" data-a="antes">↺ Como antes (A3)</button>' +
+                '<button type="button" class="fi-sec" data-a="reg">📋 Registro de impresiones</button>' +
+                '<button type="button" class="fi-sec" data-a="cerrar">Cancelar</button></div>';
+        }
         function opciones() {
+            if (f.tipo === 'termica') return opcionesTermica();
             const etq = f.tipo === 'etiquetas';
             const n = f.productos === 'verificados' ? nVer : f.productos === 'pendientes' ? nPen : nTodos;
             const prodMm = etq ? 99 : jatEspacioProducto(f);
@@ -3631,8 +3738,7 @@
             }
             return '<h3>🖨️ ¿Cómo quieres imprimir?</h3>' +
                 '<div class="fi-sub">Elige y mira la vista previa. Luego toca IMPRIMIR.</div>' +
-                '<div class="fi-g"><div class="fi-t">Qué imprimir</div><div class="fi-ops">' +
-                    op('tipo', 'lista', '📋 Lista del egreso', !etq) + op('tipo', 'etiquetas', '🏷️ Etiquetas para cajas o pasillos', etq) + '</div></div>' +
+                tipos() +
                 '<div class="fi-g"><div class="fi-t">Hoja</div><div class="fi-ops">' +
                     Object.keys(JAT_HOJAS).map(k => op('hoja', k, JAT_HOJAS[k][2], f.hoja === k)).join('') +
                     op('orient', 'v', '▯ Vertical', f.orient === 'v') + op('orient', 'h', '▭ Horizontal', f.orient === 'h') + '</div></div>' +
@@ -3651,10 +3757,7 @@
                 '<div class="fi-res">' + jatTextoForma(f) + '<br>' + n + ' producto' + (n === 1 ? '' : 's') +
                     (f.impresora && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(f.impresora) : '') +
                     (prodMm < 60 ? '<br><span class="fi-av">⚠ Queda poco espacio para el nombre del producto: quita columnas, baja la letra o usa Horizontal.</span>' : '') + '</div>' +
-                '<div class="fi-acc"><button type="button" class="fi-imp" data-a="imp">🖨️ IMPRIMIR</button>' +
-                    '<button type="button" class="fi-sec" data-a="antes">↺ Como antes (A3)</button>' +
-                    '<button type="button" class="fi-sec" data-a="reg">📋 Registro de impresiones</button>' +
-                    '<button type="button" class="fi-sec" data-a="cerrar">Cancelar</button></div>';
+                acciones();
         }
 
         function registroHtml() {
@@ -3688,17 +3791,18 @@
 
         function vistaPrevia() {
             const pv = box.querySelector('#fiPv'); if (!pv) return;
-            const R = jatHtmlHoja(opts, f);
+            const termica = f.tipo === 'termica';
+            const R = termica ? jatEtiquetasTermicas(opts, f) : jatHtmlHoja(opts, f);
             const lab = box.querySelector('#fiHojas');
             if (!R) { pv.innerHTML = '<div style="padding:20px;font-weight:800;font-size:18px;color:#b00000">No hay productos con esa elección.</div>'; if (lab) lab.textContent = ''; ultimoHtml = ''; return; }
             if (R.html === ultimoHtml && pv.querySelector('iframe')) return;
             ultimoHtml = R.html;
-            const H = JAT_HOJAS[f.hoja], anchoPx = Math.round(((f.orient === 'h' ? H[1] : H[0]) - 14) * 96 / 25.4) + 24;
+            const H = JAT_HOJAS[f.hoja], anchoPx = termica ? Math.round(JAT_ROLLOS[f.rollo].ancho * 96 / 25.4) + 24 : Math.round(((f.orient === 'h' ? H[1] : H[0]) - 14) * 96 / 25.4) + 24;
             const fr = document.createElement('iframe');
             fr.setAttribute('title', 'Vista previa de impresión');
             fr.style.width = anchoPx + 'px';
             fr.style.height = '400px';
-            const escala = Math.max(0.15, Math.min(1, (pv.clientWidth - 6) / anchoPx));
+            const escala = Math.max(0.15, Math.min(termica ? 2.2 : 1, (pv.clientWidth - 6) / anchoPx));
             fr.style.transform = 'scale(' + escala + ')';
             fr.onload = () => {
                 try {
@@ -3706,7 +3810,7 @@
                     fr.style.height = alto + 'px';
                     fr.parentNode.style.height = Math.ceil(alto * escala) + 'px';
                     const nh = d.documentElement.getAttribute('data-hojas') || d.querySelectorAll('.hoja').length;
-                    if (lab) lab.textContent = nh + (nh == 1 ? ' hoja' : ' hojas');
+                    if (lab) lab.textContent = nh + (termica ? (nh == 1 ? ' etiqueta' : ' etiquetas') : (nh == 1 ? ' hoja' : ' hojas'));
                 } catch (_) {}
             };
             const cont = document.createElement('div');
@@ -3722,7 +3826,9 @@
             if ((f.productos === 'verificados' && !nVer) || (f.productos === 'pendientes' && !nPen)) f.productos = 'todos';
             jatFormaGuardar(jatFormaLimpia(f));
             // Si la impresora guardada no está conectada, esta vez se usa la ventana de Windows (la elección no se borra)
-            const uso = (f.impresora && impresoras && !impresoras.some(p => p.nombre === f.impresora)) ? Object.assign({}, f, { impresora: '' }) : f;
+            let uso = (f.impresora && impresoras && !impresoras.some(p => p.nombre === f.impresora)) ? Object.assign({}, f, { impresora: '' }) : f;
+            const ir = f.impRollo[f.rollo];
+            if (f.tipo === 'termica' && ir && impresoras && !impresoras.some(p => p.nombre === ir)) uso = Object.assign({}, uso, { impRollo: Object.assign({}, f.impRollo, { [f.rollo]: '' }) });
             if (jatImprimirConForma(opts, uso)) cerrar();
         }
         function teclas(ev) {
@@ -3739,8 +3845,9 @@
             if (g === 'col') f.cols[v] = !f.cols[v];
             else if (g === 'extra') f[v] = !f[v];
             else if (g === 'impresora') f.impresora = v;
-            else if (g === 'tipo' || g === 'hoja' || g === 'orient' || g === 'letra' || g === 'productos') f[g] = v;
-            else if (a === 'antes') f = Object.assign(jatFormaLimpia(null), { impresora: f.impresora });
+            else if (g === 'improllo') f.impRollo[f.rollo] = v;
+            else if (g === 'tipo' || g === 'hoja' || g === 'orient' || g === 'letra' || g === 'productos' || g === 'rollo' || g === 'copias') f[g] = v;
+            else if (a === 'antes') f = Object.assign(jatFormaLimpia(null), { impresora: f.impresora, impRollo: f.impRollo, rollo: f.rollo });
             else if (a === 'cerrar') { cerrar(); return; }
             else if (a === 'imp') { imprimirYa(); return; }
             else if (a === 'reg') { verRegistro = true; }
