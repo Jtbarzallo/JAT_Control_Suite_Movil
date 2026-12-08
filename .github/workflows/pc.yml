@@ -7,6 +7,7 @@ on:
       - "pc/**"
       - ".github/workflows/pc.yml"
       - "JAT_Control_Suite_PC.html"
+      - "modulos/**"
       - "icon-pc-*.png"
       - "logo-jat-pc.svg"
   workflow_dispatch:

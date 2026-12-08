@@ -137,7 +137,12 @@
     w.print = function () {
       var h = partes.join('');
       var m = /<title>([^<]*)<\/title>/i.exec(h);
-      try { N.imprimirHtml(h, m ? m[1] : 'Reporte'); } catch (_) {}
+      // Forma de impresión (8 dic 2026): la hoja elegida (A3, A4, Carta, Oficio; vertical u horizontal)
+      var hj = /<meta name="jat-hoja" content="([A-Z0-9]+) ([vh])"/.exec(h);
+      try {
+        if (hj && typeof N.imprimirHtmlHoja === 'function') N.imprimirHtmlHoja(h, m ? m[1] : 'Reporte', hj[1] + ' ' + hj[2]);
+        else N.imprimirHtml(h, m ? m[1] : 'Reporte');
+      } catch (_) {}
     };
     return w;
   }

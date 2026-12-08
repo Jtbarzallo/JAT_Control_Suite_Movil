@@ -424,11 +424,23 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- impresión
 
-    private fun lanzarImpresion(adaptador: PrintDocumentAdapter, titulo: String) {
+    /** Hoja elegida en la forma de impresión: "A3 v", "A4 h", "CARTA v", "OFICIO h". Si no se entiende, A3 vertical. */
+    private fun tamanoHoja(hoja: String): PrintAttributes.MediaSize {
+        val p = hoja.trim().uppercase().split(" ")
+        val base = when (p.getOrNull(0)) {
+            "A4" -> PrintAttributes.MediaSize.ISO_A4
+            "CARTA" -> PrintAttributes.MediaSize.NA_LETTER
+            "OFICIO" -> PrintAttributes.MediaSize("JAT_OFICIO", "Oficio", 8500, 13000)
+            else -> PrintAttributes.MediaSize.ISO_A3
+        }
+        return if (p.getOrNull(1) == "H") base.asLandscape() else base.asPortrait()
+    }
+
+    private fun lanzarImpresion(adaptador: PrintDocumentAdapter, titulo: String, hoja: String = "A3 v") {
         try {
             val gestor = getSystemService(Context.PRINT_SERVICE) as PrintManager
             val atributos = PrintAttributes.Builder()
-                .setMediaSize(PrintAttributes.MediaSize.ISO_A3)
+                .setMediaSize(tamanoHoja(hoja))
                 .setMinMargins(PrintAttributes.Margins(300, 300, 300, 300))
                 .build()
             gestor.print(if (titulo.isEmpty()) "JAT Control Suite" else titulo, adaptador, atributos)
@@ -441,8 +453,8 @@ class MainActivity : Activity() {
         lanzarImpresion(Archivos.AdaptadorPdf(archivo, nombre), nombre)
     }
 
-    /** Imprime una página HTML (el reporte) en hoja A3 vertical. */
-    fun imprimirHtml(html: String, titulo: String) {
+    /** Imprime una página HTML (el reporte) en la hoja elegida (por defecto A3 vertical). */
+    fun imprimirHtml(html: String, titulo: String, hoja: String = "A3 v") {
         runOnUiThread {
             val w = WebView(this)
             impresion = w
@@ -453,7 +465,7 @@ class MainActivity : Activity() {
                     val v = view ?: return
                     if (lanzado) return
                     lanzado = true
-                    v.postDelayed({ lanzarImpresion(v.createPrintDocumentAdapter(titulo.ifEmpty { "Reporte" }), titulo) }, 700)
+                    v.postDelayed({ lanzarImpresion(v.createPrintDocumentAdapter(titulo.ifEmpty { "Reporte" }), titulo, hoja) }, 700)
                 }
             }
             w.loadDataWithBaseURL(Recursos.ORIGEN + "/", html, "text/html", "UTF-8", null)

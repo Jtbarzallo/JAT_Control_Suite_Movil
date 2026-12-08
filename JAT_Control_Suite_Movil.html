@@ -3262,63 +3262,239 @@
         return { nombre, o, d, hoy: ahora.split(' ')[0], badge: revisado ? 'REVISADO 100 % · ' + ahora : pct + ' % REVISADO', filas };
     }
 
-    function imprimirReporte(opts) {
+    // ===== FORMA DE IMPRESIÓN (8 dic 2026, pedido de Jorge: "permite que yo elija la forma de impresión") =====
+    // El botón Imprimir (y Ctrl + P) abre primero la ventana "¿Cómo quieres imprimir?" con vista previa:
+    //   - Lista o Etiquetas (para pegar en cajas o pasillos, con código de barras de cada producto)
+    //   - Hoja A3, A4, Carta u Oficio, vertical u horizontal, y tamaño de letra
+    //   - Todos, solo verificados o solo pendientes; columnas que salen
+    //   - Firmas al final (Sacado por / Revisado por / Fecha), código de barras del egreso, ahorro de tinta
+    //   - En la app de PC: impresora recordada (imprime directo, sin la ventana de Windows)
+    //   - Registro de impresiones (qué egreso, cuándo, cómo y en qué impresora)
+    // La elección se recuerda y se respalda en Config/forma_impresion.json; el registro en Reportes/registro_impresiones.json.
+    // "Como antes (A3)" vuelve a la hoja A3 vertical de siempre.
+    const JAT_FI_KEY = 'jat_forma_impresion', JAT_REG_KEY = 'jat_registro_impresiones';
+    const JAT_FI_DEF = { tipo: 'lista', hoja: 'A3', orient: 'v', letra: 'normal', productos: 'todos', firmas: false, codigoEgreso: false, ahorro: false, impresora: '',
+        cols: { cod: true, cant: true, est: true, fe: true, ho: true, obs: true } };
+    const JAT_HOJAS = { A3: [297, 420, 'A3'], A4: [210, 297, 'A4'], CARTA: [215.9, 279.4, 'Carta'], OFICIO: [215.9, 330.2, 'Oficio'] };
+    const JAT_LETRAS = { pequena: [12, 10, 'Pequeña', 56], normal: [14, 12, 'Normal', 64], grande: [17, 14, 'Grande', 78], muygrande: [20, 16, 'Muy grande', 92] };
+    const JAT_COLS = [['cod', 'Código'], ['cant', 'Cantidad'], ['est', 'Verificado'], ['fe', 'Fecha'], ['ho', 'Hora'], ['obs', 'Series / notas']];
+
+    function jatFormaLimpia(f) {
+        f = (f && typeof f === 'object') ? f : {};
+        const r = JSON.parse(JSON.stringify(JAT_FI_DEF));
+        if (f.tipo === 'lista' || f.tipo === 'etiquetas') r.tipo = f.tipo;
+        if (JAT_HOJAS[f.hoja]) r.hoja = f.hoja;
+        if (f.orient === 'h' || f.orient === 'v') r.orient = f.orient;
+        if (JAT_LETRAS[f.letra]) r.letra = f.letra;
+        if (['todos', 'verificados', 'pendientes'].includes(f.productos)) r.productos = f.productos;
+        ['firmas', 'codigoEgreso', 'ahorro'].forEach(k => { if (typeof f[k] === 'boolean') r[k] = f[k]; });
+        if (typeof f.impresora === 'string') r.impresora = f.impresora.slice(0, 200);
+        if (f.cols && typeof f.cols === 'object') Object.keys(r.cols).forEach(k => { if (typeof f.cols[k] === 'boolean') r.cols[k] = f.cols[k]; });
+        return r;
+    }
+    function jatFormaLeer() {
+        let f = null;
+        try { f = JSON.parse(localStorage.getItem(JAT_FI_KEY) || 'null'); } catch (_) {}
+        return jatFormaLimpia(f);
+    }
+    // Regla fija 3 (todo tiene respaldo): copia en la carpeta de trabajo (PC) o en Descargas › JAT Control Suite (APK)
+    async function jatRespaldoTexto(ruta, texto) {
+        try {
+            if (typeof oneDriveDirHandle !== 'undefined' && oneDriveDirHandle) { await escribirArchivoOneDrive(ruta, texto); return true; }
+            if (typeof isAndroidBridge === 'function' && isAndroidBridge()) return guardarArchivoAndroid(ruta, texto);
+        } catch (e) { console.warn('Respaldo de impresión', e); }
+        return false;
+    }
+    async function jatFormaGuardar(f) {
+        try { localStorage.setItem(JAT_FI_KEY, JSON.stringify(f)); } catch (_) {}
+        await jatRespaldoTexto('Config/forma_impresion.json', JSON.stringify(f, null, 2));
+    }
+    async function jatLeerDeCarpeta(dirNombre, archivo) {
+        if (typeof oneDriveDirHandle === 'undefined' || !oneDriveDirHandle) return null;
+        const dir = await oneDriveDirHandle.getDirectoryHandle(dirNombre);
+        const fh = await dir.getFileHandle(archivo);
+        return await (await fh.getFile()).text();
+    }
+    async function jatFormaRecuperar() {
+        // Si se borraron los datos del navegador, la forma y el registro vuelven desde la carpeta de trabajo
+        try { if (!localStorage.getItem(JAT_FI_KEY)) { const t = await jatLeerDeCarpeta('Config', 'forma_impresion.json'); if (t) localStorage.setItem(JAT_FI_KEY, JSON.stringify(jatFormaLimpia(JSON.parse(t)))); } } catch (_) {}
+        try { if (!localStorage.getItem(JAT_REG_KEY)) { const t = await jatLeerDeCarpeta('Reportes', 'registro_impresiones.json'); const a = t ? JSON.parse(t) : null; if (Array.isArray(a)) localStorage.setItem(JAT_REG_KEY, JSON.stringify(a.slice(0, 1000))); } } catch (_) {}
+    }
+
+    // ---------- Registro de impresiones ----------
+    function jatRegistroLeer() {
+        try { const a = JSON.parse(localStorage.getItem(JAT_REG_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+    }
+    function jatRegistrarImpresion(d) {
+        const a = jatRegistroLeer();
+        a.unshift(Object.assign({ t: Date.now() }, d || {}));
+        const corto = a.slice(0, 1000);
+        try { localStorage.setItem(JAT_REG_KEY, JSON.stringify(corto)); } catch (_) {}
+        jatRespaldoTexto('Reportes/registro_impresiones.json', JSON.stringify(corto, null, 1));
+    }
+    window.jatRegistrarImpresion = jatRegistrarImpresion;
+    function jatTextoForma(f) {
+        const H = JAT_HOJAS[f.hoja];
+        return (f.tipo === 'etiquetas' ? 'Etiquetas' : 'Lista') + ' · ' + H[2] + ' ' + (f.orient === 'h' ? 'horizontal' : 'vertical') + ' · letra ' + JAT_LETRAS[f.letra][2].toLowerCase() +
+            (f.productos === 'verificados' ? ' · solo verificados' : f.productos === 'pendientes' ? ' · solo pendientes' : '') +
+            (f.firmas ? ' · firmas' : '') + (f.codigoEgreso ? ' · código del egreso' : '') + (f.ahorro ? ' · ahorro de tinta' : '');
+    }
+
+    // ---------- Código de barras Code 128 (egreso y etiquetas; lo leen la pistola NETUM y la cámara) ----------
+    const JAT_C128 = ['11011001100','11001101100','11001100110','10010011000','10010001100','10001001100','10011001000','10011000100','10001100100','11001001000','11001000100','11000100100','10110011100','10011011100','10011001110','10111001100','10011101100','10011100110','11001110010','11001011100','11001001110','11011100100','11001110100','11101101110','11101001100','11100101100','11100100110','11101100100','11100110100','11100110010','11011011000','11011000110','11000110110','10100011000','10001011000','10001000110','10110001000','10001101000','10001100010','11010001000','11000101000','11000100010','10110111000','10110001110','10001101110','10111011000','10111000110','10001110110','11101110110','11010001110','11000101110','11011101000','11011100010','11011101110','11101011000','11101000110','11100010110','11101101000','11101100010','11100011010','11101111010','11001000010','11110001010','10100110000','10100001100','10010110000','10010000110','10000101100','10000100110','10110010000','10110000100','10011010000','10011000010','10000110100','10000110010','11000010010','11001010000','11110111010','11000010100','10001111010','10100111100','10010111100','10010011110','10111100100','10011110100','10011110010','11110100100','11110010100','11110010010','11011011110','11011110110','11110110110','10101111000','10100011110','10001011110','10111101000','10111100010','11110101000','11110100010','10111011110','10111101110','11101011110','11110101110','11010000100','11010010000','11010011100','1100011101011'];
+    function jatCode128(texto) {
+        let t = String(texto == null ? '' : texto).replace(/[^\x20-\x7E]/g, '?');
+        if (!t) return '';
+        const cod = [];
+        if (/^\d+$/.test(t) && t.length >= 4) {
+            if (t.length % 2) { cod.push(104, t.charCodeAt(0) - 32, 99); t = t.slice(1); } else cod.push(105);
+            for (let i = 0; i < t.length; i += 2) cod.push(parseInt(t.substr(i, 2), 10));
+        } else { cod.push(104); for (const ch of t) cod.push(ch.charCodeAt(0) - 32); }
+        let s = cod[0];
+        for (let i = 1; i < cod.length; i++) s += cod[i] * i;
+        cod.push(s % 103, 106);
+        return cod.map(c => String(JAT_C128[c])).join('');
+    }
+    function jatSvgBarras(texto, altoMm, moduloMm) {
+        const bits = jatCode128(texto);
+        if (!bits) return '';
+        const q = 10, total = bits.length + q * 2;
+        let r = '', x = 0;
+        while (x < bits.length) {
+            if (bits[x] === '1') { let w = 1; while (bits[x + w] === '1') w++; r += '<rect x="' + (x + q) + '" y="0" width="' + w + '" height="1"/>'; x += w; }
+            else x++;
+        }
+        return '<svg class="barras" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + ' 1" preserveAspectRatio="none" shape-rendering="crispEdges" style="width:' +
+            (total * moduloMm).toFixed(1) + 'mm;max-width:100%;height:' + altoMm + 'mm;display:block"><rect width="' + total + '" height="1" fill="#fff"/><g fill="#000">' + r + '</g></svg>';
+    }
+    // Lo que va en el código del egreso: el número (si el nombre tiene uno), si no el nombre corto.
+    // Con la pistola en "Buscar egresos locales" se encuentra el egreso al leerlo.
+    function jatCodigoEgreso() {
+        const n = String((currentEgreso && currentEgreso.nombre) || '');
+        const m = n.match(/\d{4,}/);
+        return m ? m[0] : n.trim().slice(0, 24);
+    }
+
+    // Anchos de columna (en "em" de la letra). En hojas angostas (A4, Carta, Oficio verticales) Código y Verificado van más angostos.
+    function jatAnchosCols(f) {
+        const H = JAT_HOJAS[f.hoja], ancho = f.orient === 'h' ? H[1] : H[0], angosta = ancho - 14 < 250;
+        return { n: 2.6, cod: angosta ? 11 : 14, cant: 5.2, est: angosta ? 7 : 8.6, fe: 7.2, ho: 4.6 };
+    }
+    // Milímetros que le quedan a la columna Producto con la elección actual
+    function jatEspacioProducto(f) {
+        const H = JAT_HOJAS[f.hoja], ancho = f.orient === 'h' ? H[1] : H[0], A = jatAnchosCols(f);
+        let em = A.n;
+        ['cod', 'cant', 'est', 'fe', 'ho'].forEach(k => { if (f.cols[k]) em += A[k]; });
+        return (ancho - 14) - em * JAT_LETRAS[f.letra][0] / 3.78;
+    }
+
+    // ---------- Arma la página que se imprime (la misma sirve de vista previa) ----------
+    function jatHtmlHoja(opts, f) {
+        f = jatFormaLimpia(f);
         const D = jatDatosHojaEgreso(opts);
-        const w = window.open('', '_blank');
-        if (!w) { showAlert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.', 'warning'); return; }
+        let filas = D.filas, filtro = '';
+        if (f.productos === 'verificados') { filas = filas.filter(x => x.ok); filtro = ' · SOLO VERIFICADOS (' + filas.length + ' de ' + D.filas.length + ')'; }
+        else if (f.productos === 'pendientes') { filas = filas.filter(x => !x.ok); filtro = ' · SOLO PENDIENTES (' + filas.length + ' de ' + D.filas.length + ')'; }
+        if (!filas.length) return null;
         const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const H = JAT_HOJAS[f.hoja], hor = f.orient === 'h';
+        const ancho = hor ? H[1] : H[0], alto = hor ? H[0] : H[1];
+        const pagina = f.hoja === 'OFICIO' ? (ancho + 'mm ' + alto + 'mm') : ((f.hoja === 'CARTA' ? 'letter' : f.hoja) + (hor ? ' landscape' : ' portrait'));
+        const L = JAT_LETRAS[f.letra], k = L[0] / 14, c = f.cols, A = jatAnchosCols(f), etq = f.tipo === 'etiquetas';
+        // Si las columnas no dejan al menos 30 mm al producto, se angostan todas por igual para que nada se salga del papel
+        if (!etq) {
+            let em = A.n; ['cod', 'cant', 'est', 'fe', 'ho'].forEach(x => { if (c[x]) em += A[x]; });
+            const mmCols = em * L[0] / 3.78, util = ancho - 14 - 6;
+            if (util - mmCols < 30) { const fx = Math.max(0.3, (util - 30) / mmCols); Object.keys(A).forEach(x => { A[x] = Math.round(A[x] * fx * 100) / 100; }); }
+        }
+        const lg = f.ahorro ? '1px' : '2.5px', lf = f.ahorro ? '0.5px' : '1px';
         const ruta = (D.o || D.d) ? ' &nbsp;·&nbsp; ' + e(D.o || '—') + ' → ' + e(D.d || '—') : '';
-        const filasHTML = D.filas.map(f => '<tr><td class="c-n">' + f.n + '</td><td class="c-cod">' + e(f.cod) + '</td><td class="c-desc">' + e(f.desc) +
-            (f.obs ? '<div class="obs">' + e(f.obs) + '</div>' : '') + '</td><td class="c-cant">' + e(f.cant) + '</td><td class="c-est">' +
-            (f.ok ? 'VERIFICADO' : '<u>PENDIENTE</u>') + '</td><td class="c-fe">' + (f.fecha ? e(f.fecha) : '—') + '</td><td class="c-ho">' + (f.hora ? e(f.hora) : '—') + '</td></tr>').join('');
-        w.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${e(D.nombre)}</title>
+        const codEg = f.codigoEgreso ? jatCodigoEgreso() : '';
+        let items;
+        if (!etq) {
+            items = filas.map(x => '<tr><td class="c-n">' + x.n + '</td>' +
+                (c.cod ? '<td class="c-cod">' + e(x.cod) + '</td>' : '') +
+                '<td class="c-desc">' + e(x.desc) + (c.obs && x.obs ? '<div class="obs">' + e(x.obs) + '</div>' : '') + '</td>' +
+                (c.cant ? '<td class="c-cant">' + e(x.cant) + '</td>' : '') +
+                (c.est ? '<td class="c-est">' + (x.ok ? 'VERIFICADO' : '<u>PENDIENTE</u>') + '</td>' : '') +
+                (c.fe ? '<td class="c-fe">' + (x.fecha ? e(x.fecha) : '—') + '</td>' : '') +
+                (c.ho ? '<td class="c-ho">' + (x.hora ? e(x.hora) : '—') + '</td>' : '') + '</tr>').join('');
+        } else {
+            items = filas.map(x => '<div class="etq"><div class="p"><span class="nn">' + x.n + '.</span> ' + e(x.desc) + '</div>' +
+                (c.cod && x.cod ? jatSvgBarras(x.cod, 9, 0.3) + '<div class="k">' + e(x.cod) + '</div>' : '') +
+                ((c.cant || c.est) ? '<div class="m">' + (c.cant ? '<span>Cant. ' + e(x.cant) + '</span>' : '<span></span>') + (c.est ? '<span>' + (x.ok ? 'VERIFICADO' : '<u>PENDIENTE</u>') + '</span>' : '') + '</div>' : '') +
+                ((c.fe || c.ho) && (x.fecha || x.hora) ? '<div class="t">' + e([c.fe ? x.fecha : '', c.ho ? x.hora : ''].filter(Boolean).join(' ')) + '</div>' : '') +
+                (c.obs && x.obs ? '<div class="obs">' + e(x.obs) + '</div>' : '') + '</div>').join('');
+        }
+        const thead = '<thead><tr><th class="c-n">#</th>' + (c.cod ? '<th class="c-cod">Código</th>' : '') + '<th class="c-desc">Producto</th>' +
+            (c.cant ? '<th class="c-cant">Cant.</th>' : '') + (c.est ? '<th class="c-est">Verificado</th>' : '') +
+            (c.fe ? '<th class="c-fe">Fecha</th>' : '') + (c.ho ? '<th class="c-ho">Hora</th>' : '') + '</tr></thead>';
+        const cab = '<div class="cab"><div class="cab-t"><h1>' + e(D.nombre) + ruta + ' &nbsp;·&nbsp; ' + e(D.hoy) + '</h1><span class="badge">' + e(D.badge + filtro) + '</span></div>' +
+            (codEg ? '<div class="cab-cod">' + jatSvgBarras(codEg, 11, 0.33) + '<div>' + e(codEg) + '</div></div>' : '') + '</div>';
+        const firmas = '<div class="firmas"><div><div class="ln"></div>Sacado por</div><div><div class="ln"></div>Revisado por</div><div><div class="ln"></div>Fecha</div></div>';
+        const colsEtq = Math.max(1, Math.floor((ancho - 14 + 3) / (L[3] + 3)));
+        const js = s => JSON.stringify(s).replace(/</g, '\\u003c');
+        const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="jat-hoja" content="${f.hoja} ${f.orient}"><title>${e(D.nombre)}</title>
         <style>
             *{box-sizing:border-box}
-            @page{size:A3 portrait;margin:7mm}
+            @page{size:${pagina};margin:7mm}
             html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-            .hoja{width:283mm;height:405.5mm;overflow:hidden;break-after:page;page-break-after:always;--fs:14px}
+            .hoja{width:${(ancho - 14).toFixed(1)}mm;height:${(alto - 14.5).toFixed(1)}mm;overflow:hidden;break-after:page;page-break-after:always;--fs:${L[0]}px}
             .hoja:last-child{break-after:auto;page-break-after:auto}
-            .cab{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px 14px;border-bottom:2.5px solid #000;padding-bottom:5px;margin-bottom:8px}
-            .cab h1{margin:0;font-size:19px;font-weight:700;word-break:break-word}
-            .badge{font-size:15px;font-weight:700;padding:3px 10px;border:2px solid #000;white-space:nowrap}
-            .sig{font-size:13px;font-weight:700;border-bottom:2px solid #000;padding-bottom:3px;margin-bottom:5px;word-break:break-word}
+            .cab{display:flex;justify-content:space-between;align-items:center;gap:6px 14px;border-bottom:${lg} solid #000;padding-bottom:5px;margin-bottom:8px}
+            .cab-t{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px 14px;flex:1;min-width:0}
+            .cab h1{margin:0;font-size:${((f.ahorro ? 16 : 19) * k).toFixed(1)}px;font-weight:700;word-break:break-word}
+            .badge{font-size:${(15 * k).toFixed(1)}px;font-weight:700;padding:3px 10px;border:${f.ahorro ? '0' : '2px solid #000'}}
+            .cab-cod{flex:none;text-align:center;font:700 ${(12 * k).toFixed(1)}px "Courier New",Courier,monospace}
+            .sig{font-size:${(13 * k).toFixed(1)}px;font-weight:700;border-bottom:${f.ahorro ? '1px' : '2px'} solid #000;padding-bottom:3px;margin-bottom:5px;word-break:break-word}
             table.tabla{width:100%;border-collapse:collapse;table-layout:fixed}
             .tabla th,.tabla td{font-size:var(--fs);line-height:1.16;color:#000;vertical-align:top;text-align:left}
-            .tabla th{font-weight:700;padding:calc(var(--fs)*.28) 6px;border-top:2.5px solid #000;border-bottom:2.5px solid #000}
-            .tabla td{padding:calc(var(--fs)*.18) 6px;border-bottom:1px solid #000}
+            .tabla th{font-weight:700;padding:calc(var(--fs)*.28) 6px;border-top:${lg} solid #000;border-bottom:${lg} solid #000}
+            .tabla td{padding:calc(var(--fs)*.18) 6px;border-bottom:${lf} solid #000}
             .tabla tr{break-inside:avoid;page-break-inside:avoid}
-            .c-n{width:2.6em;text-align:center!important}
-            .c-cod{width:14em;font-family:"Courier New",Courier,monospace;font-weight:700;word-break:break-all}
+            .c-n{width:${A.n}em;text-align:center!important}
+            .c-cod{width:${A.cod}em;font-family:"Courier New",Courier,monospace;font-weight:700;word-break:break-all}
             td.c-cod{font-size:calc(var(--fs)*.96)!important}
             .c-desc{font-weight:700;word-break:break-word}
-            .c-cant{width:5.2em;text-align:center!important;font-weight:700;white-space:nowrap}
-            .c-est{width:8.6em;text-align:center!important;font-weight:700}
-            .c-fe{width:7.2em;text-align:center!important}
-            .c-ho{width:4.6em;text-align:center!important}
+            .c-cant{width:${A.cant}em;text-align:center!important;font-weight:700;white-space:nowrap}
+            .c-est{width:${A.est}em;text-align:center!important;font-weight:700}
+            .c-fe{width:${A.fe}em;text-align:center!important}
+            .c-ho{width:${A.ho}em;text-align:center!important}
             .obs{font-weight:400;font-size:.88em;margin-top:1px}
-            @media screen{body{background:#ddd}.hoja{background:#fff;margin:8px auto;padding:0;outline:1px solid #999}}
+            .etqs{display:grid;grid-template-columns:repeat(${colsEtq},1fr);gap:3mm}
+            .etq{border:${f.ahorro ? '0.6px dotted' : '1.5px dashed'} #000;padding:2.5mm;break-inside:avoid;page-break-inside:avoid;display:flex;flex-direction:column;gap:1.4mm;font-size:var(--fs);min-width:0}
+            .etq .p{font-weight:800;font-size:calc(var(--fs)*1.15);line-height:1.15;word-break:break-word}
+            .etq .nn{font-weight:400;font-size:.8em}
+            .etq .k{font-family:"Courier New",Courier,monospace;font-weight:700;text-align:center;word-break:break-all}
+            .etq .m{display:flex;justify-content:space-between;gap:6px;font-weight:700}
+            .etq .barras{margin:0 auto}
+            .firmas{display:flex;gap:10mm;margin-top:16mm;font-size:${(14 * k).toFixed(1)}px;font-weight:700;text-align:center}
+            .firmas>div{flex:1}
+            .firmas .ln{border-bottom:${f.ahorro ? '1px' : '1.5px'} solid #000;height:14mm;margin-bottom:4px}
+            @media screen{body{background:#c9ced6}.hoja{background:#fff;margin:10px auto;padding:0;outline:1px solid #888}}
         </style></head><body>
-        <table hidden><tbody id="jatFilas">${filasHTML}</tbody></table>
+        ${etq ? '<div hidden id="jatItems">' + items + '</div>' : '<table hidden><tbody id="jatItems">' + items + '</tbody></table>'}
         <div id="jatHojas"></div>
         <script>
         (function () {
-            var NORMAL = 14, MIN = 12, PASO = 0.25;
-            var filas = [].slice.call(document.getElementById('jatFilas').rows), cont = document.getElementById('jatHojas');
-            var THEAD = '<thead><tr><th class="c-n">#</th><th class="c-cod">Código</th><th class="c-desc">Producto</th><th class="c-cant">Cant.</th><th class="c-est">Verificado</th><th class="c-fe">Fecha</th><th class="c-ho">Hora</th></tr></thead>';
-            var CAB = ${JSON.stringify('<div class="cab"><h1>' + e(D.nombre) + ruta + ' &nbsp;·&nbsp; ' + e(D.hoy) + '</h1><span class="badge">' + e(D.badge) + '</span></div>').replace(/</g, '\\u003c')};
-            function hoja(primera) {
+            var ETQ = ${etq ? 'true' : 'false'}, FIRMAS = ${f.firmas ? 'true' : 'false'};
+            var NORMAL = ${L[0]}, MIN = ${L[1]}, PASO = 0.25;
+            var filas = [].slice.call(document.getElementById('jatItems').children), cont = document.getElementById('jatHojas');
+            var THEAD = ${js(thead)}, CAB = ${js(cab)}, FIRMA = ${js(firmas)};
+            function hoja(primera, vacia) {
                 var h = document.createElement('section'); h.className = 'hoja';
-                h.innerHTML = (primera ? CAB : '<div class="sig"></div>') + '<table class="tabla">' + THEAD + '<tbody></tbody></table>';
+                // el rótulo "hoja X de Y" va desde el inicio (con texto de prueba) para que su alto cuente al llenar
+                h.innerHTML = (primera ? CAB : '<div class="sig">' + ${js(D.nombre)}.replace(/[&<>]/g, '·') + ' — hoja 00 de 00</div>') + (vacia ? '' : (ETQ ? '<div class="etqs"></div>' : '<table class="tabla">' + THEAD + '<tbody></tbody></table>'));
                 cont.appendChild(h); return h;
             }
+            function caja(h) { return h.querySelector(ETQ ? '.etqs' : 'tbody'); }
             function letra(h, px) { h.style.setProperty('--fs', px + 'px'); }
             function cabe(h) { return h.scrollHeight <= h.clientHeight + 1; }
-            // Llena la hoja con filas desde i; devuelve hasta dónde llegó (al menos una fila por hoja)
             function llenar(h, i) {
-                var tb = h.querySelector('tbody');
+                var tb = caja(h);
                 while (i < filas.length) {
                     tb.appendChild(filas[i]);
-                    if (!cabe(h) && tb.rows.length > 1) { tb.removeChild(filas[i]); break; }
+                    if (!cabe(h) && tb.children.length > 1) { tb.removeChild(filas[i]); break; }
                     i++;
                 }
                 return i;
@@ -3327,7 +3503,8 @@
             letra(h, NORMAL); i = llenar(h, i);
             while (i < filas.length) {
                 h = hoja(false);
-                var tb = h.querySelector('tbody'), j;
+                if (ETQ) { letra(h, NORMAL); i = llenar(h, i); continue; }
+                var tb = caja(h), j;
                 for (j = i; j < filas.length; j++) tb.appendChild(filas[j]);
                 var px = NORMAL, entro = false;
                 for (; px >= MIN - 0.001; px = Math.round((px - PASO) * 100) / 100) { letra(h, px); if (cabe(h)) { entro = true; break; } }
@@ -3335,16 +3512,249 @@
                 for (j = filas.length - 1; j >= i; j--) tb.removeChild(filas[j]);
                 letra(h, MIN); i = llenar(h, i);
             }
+            if (FIRMAS) {
+                var d = document.createElement('div'); d.innerHTML = FIRMA; var fi = d.firstChild;
+                h.appendChild(fi);
+                if (!cabe(h)) { h.removeChild(fi); h = hoja(false, true); h.appendChild(fi); }
+            }
             var hs = document.querySelectorAll('.hoja');
             [].forEach.call(document.querySelectorAll('.sig'), function (s) {
-                var k = [].indexOf.call(hs, s.parentNode) + 1;
-                s.textContent = ${JSON.stringify(D.nombre).replace(/</g, '\\u003c')} + ' — hoja ' + k + ' de ' + hs.length;
+                var n = [].indexOf.call(hs, s.parentNode) + 1;
+                s.textContent = ${js(D.nombre)} + ' — hoja ' + n + ' de ' + hs.length;
             });
+            document.documentElement.setAttribute('data-hojas', hs.length);
         })();
         <\/script>
-        </body></html>`);
-        w.document.close();
-        setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 500);
+        </body></html>`;
+        return { html, n: filas.length, total: D.filas.length, nombre: D.nombre, pageSize: f.hoja === 'OFICIO' ? { width: 215900, height: 330200 } : (f.hoja === 'CARTA' ? 'Letter' : f.hoja), horizontal: hor };
+    }
+
+    // ---------- Imprimir ----------
+    function jatHayImpresoraDirecta() { return !!(window.jatPC && typeof window.jatPC.imprimirDirecto === 'function' && typeof window.jatPC.impresoras === 'function'); }
+
+    function jatImprimirConForma(opts, f) {
+        f = jatFormaLimpia(f);
+        const R = jatHtmlHoja(opts, f);
+        if (!R) { showAlert('No hay productos para imprimir con esa elección', 'warning'); return false; }
+        const egId = (currentEgreso && currentEgreso.id) || null;
+        const registro = (donde, ok) => jatRegistrarImpresion({ egreso: R.nombre, egresoId: egId, forma: jatTextoForma(f), productos: R.n + ' de ' + R.total, impresora: donde, estado: ok ? 'enviado' : 'falló' });
+        const ventana = () => {
+            const w = window.open('', '_blank');
+            if (!w) { showAlert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.', 'warning'); return false; }
+            w.document.write(R.html);
+            w.document.close();
+            setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 500);
+            registro('ventana de impresión', true);
+            return true;
+        };
+        if (f.impresora && jatHayImpresoraDirecta()) {
+            showAlert('🖨️ Enviando a ' + f.impresora + '…', 'info');
+            window.jatPC.imprimirDirecto(R.html, { impresora: f.impresora, pageSize: R.pageSize, horizontal: R.horizontal }).then(r => {
+                if (r && r.ok) { showAlert('🖨️ Enviado a ' + f.impresora, 'success'); registro(f.impresora, true); }
+                else { registro(f.impresora, false); showAlert('No se pudo imprimir en ' + f.impresora + (r && r.motivo ? ' (' + r.motivo + ')' : '') + '. Se abre la ventana de impresión.', 'warning'); ventana(); }
+            }, () => { registro(f.impresora, false); ventana(); });
+            return true;
+        }
+        return ventana();
+    }
+
+    function imprimirReporte(opts) {
+        if (!currentProductos || !currentProductos.length) { showAlert('No hay productos para imprimir', 'warning'); return; }
+        if (document.getElementById('jatFormaImp')) return;
+        let listo = false;
+        const abrir = () => { if (!listo) { listo = true; jatVentanaForma(opts); } };
+        jatFormaRecuperar().then(abrir, abrir);
+        setTimeout(abrir, 800); // por si la carpeta tarda en responder
+    }
+
+    // Ctrl + P = abrir la forma de impresión del egreso abierto
+    document.addEventListener('keydown', ev => {
+        if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || String(ev.key).toLowerCase() !== 'p') return;
+        ev.preventDefault(); ev.stopPropagation();
+        if (document.getElementById('jatFormaImp')) return;
+        if (currentProductos && currentProductos.length) imprimirReporte();
+        else showAlert('Abre un egreso para imprimir (Ctrl + P)', 'warning');
+    }, true);
+
+    // ---------- Ventana "¿Cómo quieres imprimir?" ----------
+    function jatVentanaForma(opts) {
+        const viejo = document.getElementById('jatFormaImp'); if (viejo) viejo.remove();
+        let f = jatFormaLeer(), impresoras = null, verRegistro = false, buscarReg = '';
+        const D0 = jatDatosHojaEgreso(opts);
+        const nTodos = D0.filas.length, nVer = D0.filas.filter(x => x.ok).length, nPen = nTodos - nVer;
+        const m = document.createElement('div');
+        m.id = 'jatFormaImp';
+        m.innerHTML = '<style>' +
+            '#jatFormaImp{position:fixed;inset:0;z-index:2147483000;background:rgba(3,14,30,.74);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Arial,Helvetica,sans-serif}' +
+            '#jatFormaImp .fi-box{background:#fff;color:#06152b;border:3px solid #c9a227;border-radius:16px;max-width:1240px;width:100%;max-height:97vh;overflow:auto;padding:16px 18px;box-shadow:0 18px 50px rgba(0,0,0,.5)}' +
+            '#jatFormaImp .fi-cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}' +
+            '#jatFormaImp .fi-izq{flex:1 1 470px;min-width:0}' +
+            '#jatFormaImp .fi-der{flex:1 1 380px;min-width:0;position:sticky;top:0}' +
+            '#jatFormaImp h3{margin:0 0 4px;font-size:24px;font-weight:800;color:#0b2545}' +
+            '#jatFormaImp .fi-sub{font-size:16px;font-weight:700;color:#0b2545;margin-bottom:6px}' +
+            '#jatFormaImp .fi-g{margin:10px 0 0}' +
+            '#jatFormaImp .fi-t{font-size:16px;font-weight:800;color:#0b2545;margin-bottom:6px;text-transform:uppercase;letter-spacing:.3px}' +
+            '#jatFormaImp .fi-ops{display:flex;flex-wrap:wrap;gap:7px}' +
+            '#jatFormaImp .fi-op{font:800 17px Arial,Helvetica,sans-serif;min-height:48px;padding:8px 14px;border-radius:12px;border:3px solid #0b2545;background:#fff;color:#0b2545;cursor:pointer;text-align:left}' +
+            '#jatFormaImp .fi-op[aria-pressed="true"]{background:#0b2545;color:#fff;border-color:#c9a227;box-shadow:0 0 0 2px #c9a227}' +
+            '#jatFormaImp .fi-op[aria-pressed="true"]::before{content:"✓ "}' +
+            '#jatFormaImp .fi-op:disabled{opacity:.45;cursor:not-allowed}' +
+            '#jatFormaImp .fi-res{margin-top:12px;padding:10px 12px;border:3px solid #0b2545;border-radius:12px;background:#fff8e1;font-size:17px;font-weight:800;color:#06152b;line-height:1.35}' +
+            '#jatFormaImp .fi-av{color:#b00000}' +
+            '#jatFormaImp .fi-pv-t{display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:800;color:#0b2545;margin-bottom:6px}' +
+            '#jatFormaImp .fi-pv{border:3px solid #0b2545;border-radius:12px;background:#c9ced6;height:min(66vh,760px);overflow:auto;position:relative}' +
+            '#jatFormaImp .fi-pv iframe{border:0;display:block;transform-origin:0 0;background:#c9ced6}' +
+            '#jatFormaImp .fi-acc{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}' +
+            '#jatFormaImp .fi-acc button{font:800 18px Arial,Helvetica,sans-serif;min-height:54px;padding:8px 16px;border-radius:12px;cursor:pointer;border:3px solid #0b2545}' +
+            '#jatFormaImp .fi-imp{background:#c9a227;color:#06152b;border-color:#8a6d0f!important;flex:1 1 220px}' +
+            '#jatFormaImp .fi-sec{background:#fff;color:#0b2545}' +
+            '#jatFormaImp .fi-reg input{width:100%;font:700 18px Arial;padding:10px 12px;border:3px solid #0b2545;border-radius:12px;margin:8px 0;color:#06152b}' +
+            '#jatFormaImp .fi-it{border:2px solid #0b2545;border-radius:12px;padding:9px 12px;margin-bottom:8px;font-size:16px;color:#06152b;line-height:1.4}' +
+            '#jatFormaImp .fi-it b{font-size:17px}' +
+            '#jatFormaImp .fi-mal{color:#b00000;font-weight:800}' +
+            '</style><div class="fi-box" role="dialog" aria-modal="true" aria-label="Forma de impresión"></div>';
+        const box = m.querySelector('.fi-box');
+        const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const op = (grupo, val, txt, sel, dis) => '<button type="button" class="fi-op" data-g="' + grupo + '" data-v="' + e(val) + '" aria-pressed="' + (sel ? 'true' : 'false') + '"' + (dis ? ' disabled' : '') + '>' + txt + '</button>';
+        let tPrev = null, ultimoHtml = '';
+
+        function opciones() {
+            const etq = f.tipo === 'etiquetas';
+            const n = f.productos === 'verificados' ? nVer : f.productos === 'pendientes' ? nPen : nTodos;
+            const prodMm = etq ? 99 : jatEspacioProducto(f);
+            let imp = '';
+            if (jatHayImpresoraDirecta()) {
+                imp = '<div class="fi-g"><div class="fi-t">Impresora</div><div class="fi-ops">' + op('impresora', '', 'Elegir cada vez (ventana de Windows)', !f.impresora) +
+                    (impresoras === null ? '<span style="font-weight:800;align-self:center">Buscando impresoras…</span>' :
+                        impresoras.map(p => op('impresora', p.nombre, '🖨️ ' + e(p.visible) + (p.predeterminada ? ' (predeterminada)' : ''), f.impresora === p.nombre)).join('')) +
+                    '</div>' + (f.impresora && impresoras && !impresoras.some(p => p.nombre === f.impresora) ? '<div class="fi-av" style="font-weight:800;margin-top:4px">⚠ La impresora guardada (' + e(f.impresora) + ') no está conectada: se abrirá la ventana de Windows.</div>' : '') + '</div>';
+            }
+            return '<h3>🖨️ ¿Cómo quieres imprimir?</h3>' +
+                '<div class="fi-sub">Elige y mira la vista previa. Luego toca IMPRIMIR.</div>' +
+                '<div class="fi-g"><div class="fi-t">Qué imprimir</div><div class="fi-ops">' +
+                    op('tipo', 'lista', '📋 Lista del egreso', !etq) + op('tipo', 'etiquetas', '🏷️ Etiquetas para cajas o pasillos', etq) + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Hoja</div><div class="fi-ops">' +
+                    Object.keys(JAT_HOJAS).map(k => op('hoja', k, JAT_HOJAS[k][2], f.hoja === k)).join('') +
+                    op('orient', 'v', '▯ Vertical', f.orient === 'v') + op('orient', 'h', '▭ Horizontal', f.orient === 'h') + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Letra</div><div class="fi-ops">' +
+                    Object.keys(JAT_LETRAS).map(k => op('letra', k, JAT_LETRAS[k][2], f.letra === k)).join('') + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Productos</div><div class="fi-ops">' +
+                    op('productos', 'todos', 'Todos (' + nTodos + ')', f.productos === 'todos') +
+                    op('productos', 'verificados', 'Solo verificados (' + nVer + ')', f.productos === 'verificados', !nVer) +
+                    op('productos', 'pendientes', 'Solo pendientes (' + nPen + ')', f.productos === 'pendientes', !nPen) + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">' + (etq ? 'Qué lleva cada etiqueta (el producto va siempre)' : 'Columnas (el producto sale siempre)') + '</div><div class="fi-ops">' +
+                    JAT_COLS.map(c => op('col', c[0], c[0] === 'cod' && etq ? 'Código y barras' : c[1], f.cols[c[0]])).join('') + '</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Extras</div><div class="fi-ops">' +
+                    op('extra', 'firmas', '✍️ Firmas al final', f.firmas) + op('extra', 'codigoEgreso', '▥ Código de barras del egreso', f.codigoEgreso) +
+                    op('extra', 'ahorro', '💧 Ahorro de tinta', f.ahorro) + '</div></div>' +
+                imp +
+                '<div class="fi-res">' + jatTextoForma(f) + '<br>' + n + ' producto' + (n === 1 ? '' : 's') +
+                    (f.impresora && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(f.impresora) : '') +
+                    (prodMm < 60 ? '<br><span class="fi-av">⚠ Queda poco espacio para el nombre del producto: quita columnas, baja la letra o usa Horizontal.</span>' : '') + '</div>' +
+                '<div class="fi-acc"><button type="button" class="fi-imp" data-a="imp">🖨️ IMPRIMIR</button>' +
+                    '<button type="button" class="fi-sec" data-a="antes">↺ Como antes (A3)</button>' +
+                    '<button type="button" class="fi-sec" data-a="reg">📋 Registro de impresiones</button>' +
+                    '<button type="button" class="fi-sec" data-a="cerrar">Cancelar</button></div>';
+        }
+
+        function registroHtml() {
+            const q = buscarReg.trim().toLowerCase();
+            const lista = jatRegistroLeer().filter(r => !q || (String(r.egreso || '') + ' ' + String(r.impresora || '') + ' ' + String(r.forma || '')).toLowerCase().includes(q));
+            const fh = t => { try { return jatFH(t); } catch (_) { return new Date(t).toLocaleString(); } };
+            return '<h3>📋 Registro de impresiones</h3>' +
+                '<div class="fi-sub">Qué egreso se imprimió, cuándo, cómo y en qué impresora (del más nuevo al más viejo).</div>' +
+                '<div class="fi-reg"><input type="search" id="fiBuscarReg" placeholder="Buscar egreso o impresora…" value="' + e(buscarReg) + '"></div>' +
+                (lista.length ? lista.slice(0, 300).map(r => '<div class="fi-it"><b>' + e(r.egreso || 'Egreso') + '</b><br>🕒 ' + e(fh(r.t)) + (r.productos ? ' &nbsp;·&nbsp; ' + e(r.productos) + ' productos' : '') +
+                    '<br>' + e(r.forma || '') + '<br>🖨️ ' + e(r.impresora || '') + (r.estado === 'falló' ? ' <span class="fi-mal">· NO SE IMPRIMIÓ</span>' : '') + '</div>').join('')
+                    : '<div class="fi-it">Todavía no hay impresiones registradas' + (q ? ' con esa búsqueda' : '') + '.</div>') +
+                '<div class="fi-acc"><button type="button" class="fi-imp" data-a="volver">← Volver a imprimir</button><button type="button" class="fi-sec" data-a="cerrar">Cerrar</button></div>';
+        }
+
+        function pintar() {
+            if (verRegistro) {
+                box.innerHTML = registroHtml();
+                const inp = box.querySelector('#fiBuscarReg');
+                if (inp) { inp.addEventListener('input', () => { buscarReg = inp.value; const pos = inp.selectionStart; pintar(); const n2 = box.querySelector('#fiBuscarReg'); if (n2) { n2.focus(); try { n2.setSelectionRange(pos, pos); } catch (_) {} } }); }
+                return;
+            }
+            const izq = box.querySelector('.fi-izq');
+            if (izq) { izq.innerHTML = opciones(); }
+            else {
+                box.innerHTML = '<div class="fi-cols"><div class="fi-izq">' + opciones() + '</div><div class="fi-der"><div class="fi-pv-t"><span>👁️ Vista previa</span><span id="fiHojas"></span></div><div class="fi-pv" id="fiPv"></div></div></div>';
+            }
+            clearTimeout(tPrev);
+            tPrev = setTimeout(vistaPrevia, 200);
+        }
+
+        function vistaPrevia() {
+            const pv = box.querySelector('#fiPv'); if (!pv) return;
+            const R = jatHtmlHoja(opts, f);
+            const lab = box.querySelector('#fiHojas');
+            if (!R) { pv.innerHTML = '<div style="padding:20px;font-weight:800;font-size:18px;color:#b00000">No hay productos con esa elección.</div>'; if (lab) lab.textContent = ''; ultimoHtml = ''; return; }
+            if (R.html === ultimoHtml && pv.querySelector('iframe')) return;
+            ultimoHtml = R.html;
+            const H = JAT_HOJAS[f.hoja], anchoPx = Math.round(((f.orient === 'h' ? H[1] : H[0]) - 14) * 96 / 25.4) + 24;
+            const fr = document.createElement('iframe');
+            fr.setAttribute('title', 'Vista previa de impresión');
+            fr.style.width = anchoPx + 'px';
+            fr.style.height = '400px';
+            const escala = Math.max(0.15, Math.min(1, (pv.clientWidth - 6) / anchoPx));
+            fr.style.transform = 'scale(' + escala + ')';
+            fr.onload = () => {
+                try {
+                    const d = fr.contentDocument, alto = Math.max(d.documentElement.scrollHeight, d.body.scrollHeight) + 10;
+                    fr.style.height = alto + 'px';
+                    fr.parentNode.style.height = Math.ceil(alto * escala) + 'px';
+                    const nh = d.documentElement.getAttribute('data-hojas') || d.querySelectorAll('.hoja').length;
+                    if (lab) lab.textContent = nh + (nh == 1 ? ' hoja' : ' hojas');
+                } catch (_) {}
+            };
+            const cont = document.createElement('div');
+            cont.style.cssText = 'width:' + Math.ceil(anchoPx * escala) + 'px;overflow:hidden;margin:0 auto';
+            cont.appendChild(fr);
+            pv.innerHTML = '';
+            pv.appendChild(cont);
+            fr.srcdoc = R.html;
+        }
+
+        function cerrar() { clearTimeout(tPrev); document.removeEventListener('keydown', teclas, true); m.remove(); }
+        function imprimirYa() {
+            if ((f.productos === 'verificados' && !nVer) || (f.productos === 'pendientes' && !nPen)) f.productos = 'todos';
+            jatFormaGuardar(jatFormaLimpia(f));
+            // Si la impresora guardada no está conectada, esta vez se usa la ventana de Windows (la elección no se borra)
+            const uso = (f.impresora && impresoras && !impresoras.some(p => p.nombre === f.impresora)) ? Object.assign({}, f, { impresora: '' }) : f;
+            if (jatImprimirConForma(opts, uso)) cerrar();
+        }
+        function teclas(ev) {
+            if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); if (verRegistro) { verRegistro = false; box.innerHTML = ''; ultimoHtml = ''; pintar(); } else cerrar(); }
+            else if (ev.key === 'Enter' && !verRegistro) {
+                const b = ev.target && ev.target.closest ? ev.target.closest('#jatFormaImp button, #jatFormaImp input') : null;
+                if (b && !b.classList.contains('fi-imp')) return; // Enter sobre otra opción = tocar esa opción
+                ev.preventDefault(); ev.stopPropagation(); imprimirYa();
+            }
+        }
+        box.addEventListener('click', ev => {
+            const b = ev.target.closest('button'); if (!b || b.disabled) return;
+            const g = b.dataset.g, v = b.dataset.v, a = b.dataset.a;
+            if (g === 'col') f.cols[v] = !f.cols[v];
+            else if (g === 'extra') f[v] = !f[v];
+            else if (g === 'impresora') f.impresora = v;
+            else if (g === 'tipo' || g === 'hoja' || g === 'orient' || g === 'letra' || g === 'productos') f[g] = v;
+            else if (a === 'antes') f = Object.assign(jatFormaLimpia(null), { impresora: f.impresora });
+            else if (a === 'cerrar') { cerrar(); return; }
+            else if (a === 'imp') { imprimirYa(); return; }
+            else if (a === 'reg') { verRegistro = true; }
+            else if (a === 'volver') { verRegistro = false; box.innerHTML = ''; ultimoHtml = ''; }
+            pintar();
+        });
+        m.addEventListener('click', ev => { if (ev.target === m) cerrar(); });
+        document.addEventListener('keydown', teclas, true);
+        document.body.appendChild(m);
+        pintar();
+        try { box.querySelector('.fi-imp').focus({ preventScroll: true }); box.scrollTop = 0; } catch (_) {}
+        if (jatHayImpresoraDirecta()) {
+            window.jatPC.impresoras().then(l => { impresoras = Array.isArray(l) ? l : []; if (!verRegistro && document.body.contains(m)) pintar(); }, () => { impresoras = []; if (!verRegistro && document.body.contains(m)) pintar(); });
+        }
     }
 
     function descargarReportePDF(opts) {
@@ -6911,6 +7321,7 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
       document.body.appendChild(f); setTimeout(() => f.remove(), 120000);
     }
     marcar(it, true);
+    try { window.jatRegistrarImpresion && window.jatRegistrarImpresion({ egreso: it.nombre, egresoId: it.egresoId, forma: 'PDF revisado (Para imprimir)', productos: '', impresora: 'ventana de impresión', estado: 'enviado' }); } catch (_) {}
   }
   async function compartir(it) {
     try { const f = new File([it.blob], it.archivo, { type: 'application/pdf' });
@@ -7224,6 +7635,7 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
   }
   async function imprimirEgreso(e) {
     imprimirHTML(htmlReporte(e));
+    try { window.jatRegistrarImpresion && window.jatRegistrarImpresion({ egreso: e && e.nombre, egresoId: e && e.id, forma: 'Reporte de revisión (Revisiones)', productos: '', impresora: 'ventana de impresión', estado: 'enviado' }); } catch (_) {}
     if (await guardarEnCarpeta(e)) aviso('🖨️ Reporte también guardado en la carpeta de trabajo › Imprimir', 'success');
   }
   function abrirEnPrograma(x) {

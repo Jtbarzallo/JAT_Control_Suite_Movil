@@ -60,7 +60,17 @@ html = reemplazar(html, "    iniciarOneDriveGuardado();\n    initMenu();",
                   "    if (!window.__JAT_PC_APP) iniciarOneDriveGuardado();\n    initMenu();", veces=1)
 i = html.rfind("</body>")
 html = html[:i] + "<script>window.JATPCIniciar && window.JATPCIniciar();</script>\n" + html[i:]
+# En la app el módulo es un archivo local: sin "?v=" (file:// no lo necesita)
+html = reemplazar(html, "modulos/pc-documentos.js?v=20261208", "modulos/pc-documentos.js", veces=1)
 (APP / "index.html").write_text(html, encoding="utf-8")
+
+# Módulo de documentos (Cartas de constancia y Actas UCACUE), separado el 8 dic 2026: también sin internet
+mod = (RAIZ / "modulos" / "pc-documentos.js").read_text(encoding="utf-8")
+mod = reemplazar(mod, CDN + "pdf.js/3.11.174/pdf.worker.min.js", "lib/pdf.worker.min.js")
+if CDN in mod:
+    errores.append("quedó una librería de internet sin copia local en el módulo de documentos")
+(APP / "modulos").mkdir(parents=True, exist_ok=True)
+(APP / "modulos" / "pc-documentos.js").write_text(mod, encoding="utf-8")
 
 # Icono del instalador
 copiar(RAIZ / "icon-pc-512.png", AQUI / "build/icon.png")

@@ -204,6 +204,42 @@ ipcMain.handle('app:instalarActualizacion', async (e) => {
   }
 });
 
+// ---------------------------------------------------------------- impresoras (8 dic 2026)
+// Forma de impresión: lista las impresoras de Windows e imprime directo en la que Jorge dejó elegida,
+// sin abrir la ventana de impresión. Si falla, la página abre la ventana normal.
+ipcMain.handle('imp:lista', async (e) => {
+  try {
+    const l = await e.sender.getPrintersAsync();
+    return l.map(p => ({ nombre: p.name, visible: p.displayName || p.name, predeterminada: !!p.isDefault }));
+  } catch (_) { return []; }
+});
+
+ipcMain.handle('imp:imprimir', async (_e, html, o) => {
+  o = o || {};
+  const tmp = path.join(app.getPath('temp'), 'jat_imprimir_' + Date.now() + '.html');
+  let w = null;
+  try {
+    fs.writeFileSync(tmp, String(html || ''), 'utf8');
+    w = new BrowserWindow({ show: false, width: 1200, height: 1600, webPreferences: { contextIsolation: true, nodeIntegration: false } });
+    await w.loadFile(tmp);
+    await new Promise(r => setTimeout(r, 700)); // deja que la hoja se acomode (letra y saltos)
+    const tam = o.pageSize;
+    const pageSize = (tam && typeof tam === 'object') ? { width: Number(tam.width) || 215900, height: Number(tam.height) || 330200 }
+      : (['A3', 'A4', 'Letter', 'Legal'].includes(tam) ? tam : 'A3');
+    return await new Promise(res => {
+      w.webContents.print({ silent: true, deviceName: String(o.impresora || ''), printBackground: true, landscape: !!o.horizontal, pageSize },
+        (ok, motivo) => res({ ok: !!ok, motivo: motivo ? String(motivo) : '' }));
+    });
+  } catch (err) {
+    return { ok: false, motivo: err.message || String(err) };
+  } finally {
+    setTimeout(() => {
+      try { if (w && !w.isDestroyed()) w.destroy(); } catch (_) {}
+      try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+    }, 3000);
+  }
+});
+
 // ---------------------------------------------------------------- ventana
 function crearVentana() {
   ventana = new BrowserWindow({

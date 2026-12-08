@@ -137,6 +137,12 @@ class Puente(private val act: MainActivity) {
         act.imprimirHtml(html, titulo)
     }
 
+    /** Forma de impresión (8 dic 2026): hoja = "A3 v", "A4 h", "CARTA v", "OFICIO h"… */
+    @JavascriptInterface
+    fun imprimirHtmlHoja(html: String, titulo: String, hoja: String) {
+        act.imprimirHtml(html, titulo, hoja)
+    }
+
     @JavascriptInterface
     fun abrirNavegador(url: String) {
         act.runOnUiThread { act.abrirExterno(Uri.parse(url)) }

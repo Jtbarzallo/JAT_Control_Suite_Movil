@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('jatPC', {
   leer: (rel) => ipcRenderer.invoke('fs:leer', rel),
   escribir: (rel, datos) => ipcRenderer.invoke('fs:escribir', rel, datos),
   borrar: (rel, recursivo) => ipcRenderer.invoke('fs:borrar', rel, recursivo),
+  // Impresoras (8 dic 2026): lista e imprimir directo en la impresora elegida
+  impresoras: () => ipcRenderer.invoke('imp:lista'),
+  imprimirDirecto: (html, o) => ipcRenderer.invoke('imp:imprimir', html, o),
   // Actualización (7 dic 2026)
   versionApp: () => ipcRenderer.invoke('app:version'),
   buscarActualizacion: () => ipcRenderer.invoke('app:buscarActualizacion'),

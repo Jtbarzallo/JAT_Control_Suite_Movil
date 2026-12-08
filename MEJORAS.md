@@ -414,3 +414,14 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-11-30: pedido de Jorge: la firma JanOceans va dentro de una tarjeta blanca (letra oscura, "Jan" en verde), también en las apps de fondo oscuro.
 - 2026-12-01: kardex actualizado con el Excel de inventario del 27-11-2026: 29.341 códigos (164 nuevos, 8 que ya no están), 57 nombres corregidos y las MacBook M5 juntas en LAPTOP (Revisar, Sacar, Revisión de Mercadería, Kardex y APK).
 - 2026-12-07: PC y Venta abren siempre la versión más nueva del egreso entre las carpetas Egresos de la carpeta de trabajo (PC y celular/OneSync); app de PC con botón "Buscar actualización" y aviso de versión nueva.
+- 2026-12-08: pedido de Jorge: **forma de impresión** al tocar Imprimir (o Ctrl + P) en PC, Personal y Venta (también en la APK):
+  ventana "¿Cómo quieres imprimir?" con **vista previa** y contador de hojas; Lista o **Etiquetas** (para cajas o pasillos, con código
+  de barras Code 128 de cada producto); hoja A3, A4, Carta u Oficio, vertical u horizontal; letra pequeña, normal, grande o muy
+  grande; todos, solo verificados o solo pendientes; columnas a elegir; **firmas al final** (Sacado por, Revisado por, Fecha);
+  **código de barras del egreso** en la cabecera (con la pistola en "Buscar egresos" se encuentra el egreso); **ahorro de tinta**;
+  "Como antes (A3)". Recuerda la elección (respaldo en Config/forma_impresion.json). **Registro de impresiones** (qué egreso,
+  cuándo, cómo y en qué impresora; respaldo en Reportes/registro_impresiones.json); también registra "Para imprimir" y Revisiones.
+  App de PC: **impresora recordada** (imprime directo sin la ventana de Windows; si falla, abre la ventana). APK: la hoja elegida
+  pasa a la ventana de impresión de Android. Arreglo: el rótulo "hoja X de Y" ya no tapa la última fila.
+- 2026-12-08: PC: Cartas de constancia y Actas UCACUE pasaron a `modulos/pc-documentos.js` y se cargan solo al abrirlas
+  (el programa bajó de 870 KB a 367 KB y abre más rápido). La app de PC las lleva dentro (sin internet).
