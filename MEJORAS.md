@@ -434,3 +434,16 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   8 sellos de 5 × 2,5 cm (por defecto), 4 de 5 × 5 cm o 1 etiqueta grande; la vista previa cuenta sellos y etiquetas.
   Las **etiquetas térmicas (Zebra y TSC) se imprimen con la configuración de la impresora**: el programa ya no fuerza tamaño
   ni márgenes (ni en la app de PC, ni en la ventana de impresión, ni en la APK).
+- 2026-12-08: pedido de Jorge (imprimió en su Epson y salía letra muy grande y faltaban columnas): nueva hoja
+  **"Según la impresora"**, que queda **por defecto**: no se fuerza tamaño de hoja ni márgenes; la tabla ocupa el ancho del
+  papel que se elige en la ventana de la impresora (A3, A4, Carta…), letra más chica (como la guía de remisión de OneView),
+  todas las columnas entran y la cabecera de columnas se repite en cada hoja. Las elecciones guardadas antes (A3 fijo) pasan
+  una vez a esta. El botón "Como antes (A3)" ahora es "Por defecto". Probado con los 120 productos de la guía real en A4,
+  A4 horizontal, A3 y Carta con las 4 letras.
+- 2026-12-08: pedido de Jorge: **plantillas de etiquetas** ("quisiera ser yo quien ponga qué quiero imprimir"). Editor:
+  nombre, tamaño de la etiqueta del rollo (Zebra 50 × 25, TSC 100 × 100, 100 × 50, 58 × 40, 40 × 30 o a mano), sellos por
+  etiqueta (columnas × filas) con líneas para cortar, y qué lleva cada sello en orden y con tamaño P/M/G/XG: nombre del
+  producto, código de barras, número del código, cantidad, unidad (1 de 3), N.º de línea, nombre del egreso, origen → destino,
+  fecha, series y texto libre (ej. "FRÁGIL"). Si algo no entra, el sello se achica solo. 4 plantillas listas (Zebra 50 × 25,
+  TSC 8 sellos, TSC 4 sellos, TSC grande) que se pueden copiar y cambiar. Impresora recordada por plantilla (app de PC).
+  Respaldo en Config/plantillas_etiquetas.json. Arreglo: en Venta el nombre JAT_CAMPOS chocaba (se renombró JAT_ETQ_CAMPOS).

@@ -443,7 +443,8 @@ class MainActivity : Activity() {
         try {
             val gestor = getSystemService(Context.PRINT_SERVICE) as PrintManager
             // Etiquetas térmicas (Zebra / TSC): sin forzar tamaño ni márgenes, se usa la configuración de la impresora
-            val termica = hoja.startsWith("Z5025") || hoja.startsWith("T100100")
+            // También "Según la impresora" (IMPRESORA) y las plantillas de etiquetas (ETQ)
+            val termica = hoja.startsWith("Z5025") || hoja.startsWith("T100100") || hoja.startsWith("ETQ") || hoja.startsWith("IMPRESORA")
             val atributos = if (termica) PrintAttributes.Builder().build() else PrintAttributes.Builder()
                 .setMediaSize(tamanoHoja(hoja))
                 .setMinMargins(PrintAttributes.Margins(300, 300, 300, 300))
