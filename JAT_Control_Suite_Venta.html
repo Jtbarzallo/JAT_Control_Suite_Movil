@@ -3215,7 +3215,7 @@
     // "Por defecto" vuelve a eso. Las etiquetas térmicas usan plantillas que arma Jorge.
     const JAT_FI_KEY = 'jat_forma_impresion', JAT_REG_KEY = 'jat_registro_impresiones';
     const JAT_FI_DEF = { ver: 2, tipo: 'lista', hoja: 'IMPRESORA', orient: 'v', letra: 'normal', productos: 'todos', firmas: false, codigoEgreso: false, ahorro: false, impresora: '',
-        plantilla: 'z5025', copias: 'producto', impPlant: {},
+        plantilla: 'z5025', copias: 'producto', impPlant: {}, etqModo: 'productos', cajasOpc: { egreso: true, barras: true, fecha: true },
         cols: { cod: true, cant: true, est: true, fe: true, ho: true, obs: true } };
     const JAT_HOJAS = { IMPRESORA: [210, 297, '🖨️ Según la impresora'], A3: [297, 420, 'A3'], A4: [210, 297, 'A4'], CARTA: [215.9, 279.4, 'Carta'], OFICIO: [215.9, 330.2, 'Oficio'] };
     // [letra en hoja fija, mínima, nombre, ancho de etiqueta en hoja (mm), letra "Según la impresora"]
@@ -3227,6 +3227,9 @@
         const r = JSON.parse(JSON.stringify(JAT_FI_DEF));
         if (f.tipo === 'lista' || f.tipo === 'etiquetas' || f.tipo === 'termica') r.tipo = f.tipo;
         if (f.copias === 'producto' || f.copias === 'unidad') r.copias = f.copias;
+        if (f.etqModo === 'productos' || f.etqModo === 'cajas') r.etqModo = f.etqModo;
+        if (f.cajasOpc && typeof f.cajasOpc === 'object') ['egreso', 'barras', 'fecha'].forEach(k => { if (typeof f.cajasOpc[k] === 'boolean') r.cajasOpc[k] = f.cajasOpc[k]; });
+        if (f.cajas && typeof f.cajas === 'object') r.cajas = jatCajasLimpia(f.cajas); // solo para esta impresión (no se guarda en la forma)
         // Plantilla de etiqueta; las elecciones guardadas antes (rollo y sellos) pasan a su plantilla
         if (typeof f.plantilla === 'string' && f.plantilla) r.plantilla = f.plantilla.slice(0, 60);
         else if (f.rollo === 't100100') r.plantilla = Number(f.sellos) === 4 ? 'tsc4' : Number(f.sellos) === 1 ? 'tscg' : 'tsc8';
@@ -3259,6 +3262,7 @@
         return false;
     }
     async function jatFormaGuardar(f) {
+        f = Object.assign({}, f); delete f.cajas; // destino y total de cajas se guardan por egreso, no aquí
         try { localStorage.setItem(JAT_FI_KEY, JSON.stringify(f)); } catch (_) {}
         await jatRespaldoTexto('Config/forma_impresion.json', JSON.stringify(f, null, 2));
     }
@@ -3289,6 +3293,8 @@
     window.jatRegistrarImpresion = jatRegistrarImpresion;
     function jatTextoForma(f) {
         const H = JAT_HOJAS[f.hoja];
+        if (f.tipo === 'termica' && f.etqModo === 'cajas') { const P = jatPlantilla(f.plantilla), C = jatCajasLimpia(f.cajas);
+            return 'Cajas numeradas' + (C.destino ? ' "' + C.destino.toUpperCase() + '"' : '') + ' · plantilla "' + P.nombre + '" (' + jatTextoPlantilla(P) + ')'; }
         if (f.tipo === 'termica') { const P = jatPlantilla(f.plantilla); return 'Etiquetas térmicas · plantilla "' + P.nombre + '" (' + jatTextoPlantilla(P) + ') · ' + (f.copias === 'unidad' ? 'una por unidad' : 'una por producto') +
             (f.productos === 'verificados' ? ' · solo verificados' : f.productos === 'pendientes' ? ' · solo pendientes' : ''); }
         return (f.tipo === 'etiquetas' ? 'Etiquetas en hoja' : 'Lista') + ' · ' + (f.hoja === 'IMPRESORA' ? 'según la impresora' : H[2] + ' ' + (f.orient === 'h' ? 'horizontal' : 'vertical')) + ' · letra ' + JAT_LETRAS[f.letra][2].toLowerCase() +
@@ -3660,18 +3666,94 @@
         return { html, n: filas.length, etiquetas: total, paginas: Math.ceil(total / porHoja), total: D.filas.length, nombre: D.nombre, plantilla: P, porDefecto: true };
     }
 
+    // ---------- Cajas numeradas (8 dic 2026, idea de Jorge): "la guía dice 50 cajas local Centro → CENTRO 1/50, 2/50…" ----------
+    // Usa el tamaño y los sellos de la plantilla elegida. Destino y total se recuerdan por egreso
+    // (respaldo en Config/cajas_por_egreso.json). Se puede reimprimir solo un tramo (de la caja X a la Y).
+    const JAT_CAJAS_KEY = 'jat_cajas_por_egreso';
+    function jatCajasLeer(egId) {
+        try { const m = JSON.parse(localStorage.getItem(JAT_CAJAS_KEY) || '{}'); return (m && m[egId]) || null; } catch (_) { return null; }
+    }
+    function jatCajasGuardar(egId, c) {
+        if (!egId) return;
+        let m = {};
+        try { m = JSON.parse(localStorage.getItem(JAT_CAJAS_KEY) || '{}') || {}; } catch (_) {}
+        m[egId] = { destino: c.destino, total: c.total, t: Date.now() };
+        const ids = Object.keys(m).sort((a, b) => (m[b].t || 0) - (m[a].t || 0)).slice(0, 300);
+        const corto = {}; ids.forEach(k => { corto[k] = m[k]; });
+        try { localStorage.setItem(JAT_CAJAS_KEY, JSON.stringify(corto)); } catch (_) {}
+        jatRespaldoTexto('Config/cajas_por_egreso.json', JSON.stringify(corto, null, 1));
+    }
+    function jatCajasLimpia(c) {
+        c = (c && typeof c === 'object') ? c : {};
+        const total = Math.max(1, Math.min(999, Math.round(Number(c.total) || 1)));
+        let desde = Math.max(1, Math.min(total, Math.round(Number(c.desde) || 1)));
+        let hasta = Math.round(Number(c.hasta) || total);
+        hasta = Math.max(desde, Math.min(total, hasta));
+        return { destino: String(c.destino == null ? '' : c.destino).slice(0, 40), total, desde, hasta, egreso: c.egreso !== false, barras: c.barras !== false, fecha: c.fecha !== false };
+    }
+    function jatEtiquetasCajas(opts, f, cajas) {
+        f = jatFormaLimpia(f);
+        const C = jatCajasLimpia(cajas);
+        const P = jatPlantilla(f.plantilla);
+        const D = jatDatosHojaEgreso(opts);
+        const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const porHoja = P.cols * P.filas, cw = P.ancho / P.cols, ch = P.alto / P.filas;
+        const s = Math.max(0.6, Math.min(2.4, Math.min(cw / 50, ch / 25)));
+        const maxMod = s >= 1.8 ? 0.5 : s >= 1.2 ? 0.375 : 0.25;
+        const destino = (C.destino || D.d || 'DESTINO').toUpperCase();
+        const codEg = C.barras ? jatCodigoEgreso() : '';
+        const sello = i => '<div class="lbl">' +
+            '<div class="f fd" style="font-size:calc(var(--k) * ' + (15 * s).toFixed(1) + 'pt)">' + e(destino) + '</div>' +
+            '<div class="f fx" style="font-size:calc(var(--k) * ' + (13 * s).toFixed(1) + 'pt)">CAJA ' + i + ' / ' + C.total + '</div>' +
+            (C.egreso ? '<div class="f fe" style="font-size:calc(var(--k) * ' + (6 * s).toFixed(1) + 'pt)">' + e(D.nombre) + '</div>' : '') +
+            (C.fecha ? '<div class="f fe" style="font-size:calc(var(--k) * ' + (6 * s).toFixed(1) + 'pt)">' + e(D.hoy) + '</div>' : '') +
+            (codEg ? '<div class="f fb" style="height:calc(var(--k) * ' + Math.min(ch * 0.3, 6 * s).toFixed(1) + 'mm)">' + jatSvgBarras(codEg, Math.min(ch * 0.3, 6 * s), jatModuloTermico(codEg, cw - 3, maxMod)) + '</div>' : '') +
+            '</div>';
+        const nums = [];
+        for (let i = C.desde; i <= C.hasta; i++) nums.push(i);
+        const hojas = [];
+        for (let k = 0; k < nums.length; k += porHoja) hojas.push('<div class="pag">' + nums.slice(k, k + porHoja).map(sello).join('') + '</div>');
+        const html = `<!DOCTYPE html><html lang="es" data-hojas="${nums.length}" data-paginas="${hojas.length}"><head><meta charset="utf-8"><meta name="jat-hoja" content="ETQ v"><title>Cajas ${e(D.nombre)}</title>
+        <style>
+            *{box-sizing:border-box}
+            @page{margin:0}
+            html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+            .pag{width:${P.ancho}mm;height:${P.alto}mm;overflow:hidden;display:grid;grid-template-columns:repeat(${P.cols},${cw.toFixed(2)}mm);grid-template-rows:repeat(${P.filas},${ch.toFixed(2)}mm);break-after:page;page-break-after:always}
+            .pag:last-child{break-after:auto;page-break-after:auto}
+            .lbl{--k:1;width:${cw.toFixed(2)}mm;height:${ch.toFixed(2)}mm;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:${(1.2 * s).toFixed(1)}mm ${(1.5 * s).toFixed(1)}mm;${P.corte ? 'outline:0.3mm dashed #000;outline-offset:-0.15mm;' : ''}}
+            .f{max-width:100%;text-align:center;line-height:1.05;overflow-wrap:anywhere;flex:none;width:100%}
+            .fd{font-weight:900;letter-spacing:.5px}
+            .fx{font-weight:900}
+            .fe{font-weight:700}
+            .fb{display:flex;align-items:stretch;justify-content:center}
+            .fb svg{height:100%!important}
+            @media screen{body{background:#c9ced6;padding:10px}.pag{background:#fff;margin:0 auto 10px;outline:1px solid #555}}
+        </style></head><body>${hojas.join('')}
+        <script>
+        (function () {
+            var ls = document.querySelectorAll('.lbl');
+            for (var i = 0; i < ls.length; i++) {
+                var l = ls[i], k = 1;
+                while ((l.scrollHeight > l.clientHeight + 1 || l.scrollWidth > l.clientWidth + 1) && k > 0.4) { k = Math.round((k - 0.05) * 100) / 100; l.style.setProperty('--k', k); }
+            }
+        })();
+        <\/script></body></html>`;
+        return { html, n: nums.length, etiquetas: nums.length, paginas: hojas.length, total: C.total, nombre: D.nombre, plantilla: P, porDefecto: true, cajas: C, destino };
+    }
+
     // ---------- Imprimir ----------
     function jatHayImpresoraDirecta() { return !!(window.jatPC && typeof window.jatPC.imprimirDirecto === 'function' && typeof window.jatPC.impresoras === 'function'); }
 
     function jatImprimirConForma(opts, f) {
         f = jatFormaLimpia(f);
-        const termica = f.tipo === 'termica';
-        const R = termica ? jatEtiquetasTermicas(opts, f) : jatHtmlHoja(opts, f);
+        const termica = f.tipo === 'termica', cajasM = termica && f.etqModo === 'cajas';
+        const R = cajasM ? jatEtiquetasCajas(opts, f, f.cajas) : termica ? jatEtiquetasTermicas(opts, f) : jatHtmlHoja(opts, f);
         if (!R) { showAlert('No hay productos para imprimir con esa elección', 'warning'); return false; }
         if (termica && R.etiquetas > 300 && !confirm('Se van a imprimir ' + R.etiquetas + ' etiquetas. ¿Seguro?')) return false;
         const impUsar = termica ? (f.impPlant[f.plantilla] || '') : f.impresora;
         const egId = (currentEgreso && currentEgreso.id) || null;
-        const registro = (donde, ok) => jatRegistrarImpresion({ egreso: R.nombre, egresoId: egId, forma: jatTextoForma(f), productos: R.n + ' de ' + R.total + (termica ? ' (' + R.etiquetas + ' etiquetas)' : ''), impresora: donde, estado: ok ? 'enviado' : 'falló' });
+        if (cajasM) jatCajasGuardar(egId, R.cajas);
+        const registro = (donde, ok) => jatRegistrarImpresion({ egreso: R.nombre, egresoId: egId, forma: jatTextoForma(f), productos: cajasM ? 'cajas ' + R.cajas.desde + ' a ' + R.cajas.hasta + ' de ' + R.cajas.total : R.n + ' de ' + R.total + (termica ? ' (' + R.etiquetas + ' etiquetas)' : ''), impresora: donde, estado: ok ? 'enviado' : 'falló' });
         const ventana = () => {
             const w = window.open('', '_blank');
             if (!w) { showAlert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.', 'warning'); return false; }
@@ -3718,6 +3800,8 @@
         const nTodos = D0.filas.length, nVer = D0.filas.filter(x => x.ok).length, nPen = nTodos - nVer;
         const unid = l => l.reduce((s, x) => s + Math.max(1, Math.min(999, Math.round(Number(x.esp) || 1))), 0);
         const uTodos = unid(D0.filas), uVer = unid(D0.filas.filter(x => x.ok)), uPen = unid(D0.filas.filter(x => !x.ok));
+        const egId0 = (currentEgreso && currentEgreso.id) || null;
+        f.cajas = jatCajasLimpia(Object.assign({ destino: D0.d || '', total: 1 }, jatCajasLeer(egId0) || {}, f.cajasOpc, { desde: 1, hasta: 0 }));
         const m = document.createElement('div');
         m.id = 'jatFormaImp';
         m.innerHTML = '<style>' +
@@ -3766,7 +3850,8 @@
         function opcionesTermica() {
             const n = f.productos === 'verificados' ? nVer : f.productos === 'pendientes' ? nPen : nTodos;
             const u = f.productos === 'verificados' ? uVer : f.productos === 'pendientes' ? uPen : uTodos;
-            const cant = f.copias === 'unidad' ? u : n, P = jatPlantilla(f.plantilla), impG = f.impPlant[P.id] || '', porH = P.cols * P.filas;
+            const cajasM = f.etqModo === 'cajas', C = f.cajas = jatCajasLimpia(f.cajas);
+            const cant = cajasM ? C.hasta - C.desde + 1 : f.copias === 'unidad' ? u : n, P = jatPlantilla(f.plantilla), impG = f.impPlant[P.id] || '', porH = P.cols * P.filas;
             let imp = '';
             if (jatHayImpresoraDirecta()) {
                 imp = '<div class="fi-g"><div class="fi-t">Impresora para esta plantilla</div><div class="fi-ops">' + op('implant', '', 'Elegir cada vez (ventana de Windows)', !impG) +
@@ -3777,19 +3862,31 @@
             return '<h3>🖨️ ¿Cómo quieres imprimir?</h3>' +
                 '<div class="fi-sub">Elige la plantilla (qué lleva cada etiqueta), mira la vista previa y toca IMPRIMIR.</div>' +
                 tipos() +
+                '<div class="fi-g"><div class="fi-t">Qué etiquetas</div><div class="fi-ops">' +
+                    op('etqmodo', 'productos', '🏷️ Productos (código de barras)', !cajasM) + op('etqmodo', 'cajas', '📦 Cajas numeradas (1/50, 2/50…)', cajasM) + '</div></div>' +
                 '<div class="fi-g"><div class="fi-t">Plantilla de etiqueta</div><div class="fi-ops">' +
                     jatPlantillas().map(p => op('plantilla', p.id, '🏷️ ' + e(p.nombre), P.id === p.id)).join('') + '</div>' +
                     '<div class="fi-ops" style="margin-top:7px"><button type="button" class="fi-op" data-a="pleditar">✏️ ' + (P.fija ? 'Copiar y cambiar esta plantilla' : 'Cambiar esta plantilla') + '</button>' +
                     '<button type="button" class="fi-op" data-a="plnueva">➕ Nueva plantilla</button></div></div>' +
+                (cajasM ? (
+                '<div class="fi-g"><div class="fi-t">Destino (local)</div><input class="fi-in" id="cjDestino" maxlength="40" placeholder="Ej. CENTRO" value="' + e(C.destino) + '"></div>' +
+                '<div class="fi-g"><div class="fi-t">Total de cajas</div><div class="fi-nums"><input type="number" class="fi-num" id="cjTotal" min="1" max="999" step="1" value="' + C.total + '"> cajas</div></div>' +
+                '<div class="fi-g"><div class="fi-t">Imprimir</div><div class="fi-nums">de la caja <input type="number" class="fi-num" id="cjDesde" min="1" max="' + C.total + '" value="' + C.desde + '"> a la <input type="number" class="fi-num" id="cjHasta" min="1" max="' + C.total + '" value="' + C.hasta + '">' +
+                    (C.desde > 1 || C.hasta < C.total ? ' <button type="button" class="fi-mini" data-a="cjtodas" style="padding:4px 12px">Todas</button>' : '') + '</div>' +
+                    '<div style="font-size:15px;font-weight:700;color:#0b2545;margin-top:5px">Para reimprimir una etiqueta dañada, pon solo ese número (ej. de la 12 a la 12).</div></div>' +
+                '<div class="fi-g"><div class="fi-t">También lleva</div><div class="fi-ops">' +
+                    op('cjopc', 'egreso', 'N.º del egreso', C.egreso) + op('cjopc', 'fecha', 'Fecha', C.fecha) + op('cjopc', 'barras', 'Código de barras del egreso', C.barras) + '</div></div>'
+                ) : (
                 '<div class="fi-g"><div class="fi-t">Cuántas</div><div class="fi-ops">' +
                     op('copias', 'producto', 'Una por producto (' + n + ')', f.copias === 'producto') +
                     op('copias', 'unidad', 'Una por unidad (' + u + ')', f.copias === 'unidad') + '</div></div>' +
                 '<div class="fi-g"><div class="fi-t">Productos</div><div class="fi-ops">' +
                     op('productos', 'todos', 'Todos (' + nTodos + ')', f.productos === 'todos') +
                     op('productos', 'verificados', 'Solo verificados (' + nVer + ')', f.productos === 'verificados', !nVer) +
-                    op('productos', 'pendientes', 'Solo pendientes (' + nPen + ')', f.productos === 'pendientes', !nPen) + '</div></div>' +
+                    op('productos', 'pendientes', 'Solo pendientes (' + nPen + ')', f.productos === 'pendientes', !nPen) + '</div></div>')) +
                 imp +
-                '<div class="fi-res">Plantilla "' + e(P.nombre) + '": ' + jatTextoPlantilla(P) + '<br>' + (porH > 1
+                '<div class="fi-res">' + (cajasM ? (C.destino || 'DESTINO').toUpperCase() + ': caja ' + C.desde + '/' + C.total + (C.hasta > C.desde ? ' hasta ' + C.hasta + '/' + C.total : '') + '<br>' : '') +
+                    'Plantilla "' + e(P.nombre) + '": ' + jatTextoPlantilla(P) + '<br>' + (porH > 1
                         ? cant + ' sello' + (cant === 1 ? '' : 's') + ' en ' + Math.ceil(cant / porH) + ' etiqueta' + (Math.ceil(cant / porH) === 1 ? '' : 's')
                         : cant + ' etiqueta' + (cant === 1 ? '' : 's')) + (impG && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(impG) : '') +
                     '<br><span style="font-weight:700">Se imprime con la configuración de la impresora: el tamaño de etiqueta en la impresora debe ser ' + (P.ancho === 101.6 && P.alto === 101.6 ? '4 × 4 pulgadas' : jatMm(P.ancho) + ' × ' + jatMm(P.alto) + ' mm') + '.</span></div>' +
@@ -3918,6 +4015,15 @@
             return false;
         }
 
+        function cajasConectar() {
+            const des = box.querySelector('#cjDestino');
+            if (des) des.addEventListener('input', () => { f.cajas.destino = des.value; clearTimeout(tPrev); tPrev = setTimeout(vistaPrevia, 300); const r = box.querySelector('.fi-res'); if (r && r.firstChild) r.firstChild.textContent = (des.value || 'DESTINO').toUpperCase() + ': caja ' + f.cajas.desde + '/' + f.cajas.total + (f.cajas.hasta > f.cajas.desde ? ' hasta ' + f.cajas.hasta + '/' + f.cajas.total : ''); });
+            const num = (id, fn) => { const inp = box.querySelector(id); if (inp) inp.addEventListener('change', () => { fn(Math.round(Number(inp.value))); f.cajas = jatCajasLimpia(f.cajas); pintar(); }); };
+            num('#cjTotal', v => { const todas = f.cajas.desde === 1 && f.cajas.hasta === f.cajas.total; f.cajas.total = v || 1; if (todas || f.cajas.hasta > f.cajas.total) { f.cajas.desde = 1; f.cajas.hasta = f.cajas.total; } });
+            num('#cjDesde', v => { f.cajas.desde = v || 1; if (f.cajas.hasta < f.cajas.desde) f.cajas.hasta = f.cajas.desde; });
+            num('#cjHasta', v => { f.cajas.hasta = v || 1; if (f.cajas.desde > f.cajas.hasta) f.cajas.desde = f.cajas.hasta; });
+        }
+
         function registroHtml() {
             const q = buscarReg.trim().toLowerCase();
             const lista = jatRegistroLeer().filter(r => !q || (String(r.egreso || '') + ' ' + String(r.impresora || '') + ' ' + String(r.forma || '')).toLowerCase().includes(q));
@@ -3925,7 +4031,7 @@
             return '<h3>📋 Registro de impresiones</h3>' +
                 '<div class="fi-sub">Qué egreso se imprimió, cuándo, cómo y en qué impresora (del más nuevo al más viejo).</div>' +
                 '<div class="fi-reg"><input type="search" id="fiBuscarReg" placeholder="Buscar egreso o impresora…" value="' + e(buscarReg) + '"></div>' +
-                (lista.length ? lista.slice(0, 300).map(r => '<div class="fi-it"><b>' + e(r.egreso || 'Egreso') + '</b><br>🕒 ' + e(fh(r.t)) + (r.productos ? ' &nbsp;·&nbsp; ' + e(r.productos) + ' productos' : '') +
+                (lista.length ? lista.slice(0, 300).map(r => '<div class="fi-it"><b>' + e(r.egreso || 'Egreso') + '</b><br>🕒 ' + e(fh(r.t)) + (r.productos ? ' &nbsp;·&nbsp; ' + e(r.productos) + (/^cajas /.test(r.productos) ? '' : ' productos') : '') +
                     '<br>' + e(r.forma || '') + '<br>🖨️ ' + e(r.impresora || '') + (r.estado === 'falló' ? ' <span class="fi-mal">· NO SE IMPRIMIÓ</span>' : '') + '</div>').join('')
                     : '<div class="fi-it">Todavía no hay impresiones registradas' + (q ? ' con esa búsqueda' : '') + '.</div>') +
                 '<div class="fi-acc"><button type="button" class="fi-imp" data-a="volver">← Volver a imprimir</button><button type="button" class="fi-sec" data-a="cerrar">Cerrar</button></div>';
@@ -3945,6 +4051,7 @@
                 box.innerHTML = '<div class="fi-cols"><div class="fi-izq">' + contenido + '</div><div class="fi-der"><div class="fi-pv-t"><span>👁️ Vista previa</span><span id="fiHojas"></span></div><div class="fi-pv" id="fiPv"></div></div></div>';
             }
             if (vista === 'editor') editorConectar();
+            else if (f.tipo === 'termica' && f.etqModo === 'cajas') cajasConectar();
             clearTimeout(tPrev);
             tPrev = setTimeout(vistaPrevia, 200);
         }
@@ -3953,6 +4060,7 @@
             const pv = box.querySelector('#fiPv'); if (!pv) return;
             const termica = f.tipo === 'termica' || vista === 'editor';
             const R = vista === 'editor' ? jatEtiquetasTermicas(opts, Object.assign({}, f, { productos: 'todos' }), ed, true)
+                : termica && f.etqModo === 'cajas' ? jatEtiquetasCajas(opts, f, f.cajas)
                 : termica ? jatEtiquetasTermicas(opts, f) : jatHtmlHoja(opts, f);
             const lab = box.querySelector('#fiHojas');
             if (!R) { pv.innerHTML = '<div style="padding:20px;font-weight:800;font-size:18px;color:#b00000">No hay productos con esa elección.</div>'; if (lab) lab.textContent = ''; ultimoHtml = ''; return; }
@@ -3974,6 +4082,7 @@
                     const nh = d.documentElement.getAttribute('data-hojas') || d.querySelectorAll('.hoja').length;
                     const np = d.documentElement.getAttribute('data-paginas');
                     if (lab) lab.textContent = vista === 'editor' ? 'una etiqueta de muestra'
+                        : termica && f.etqModo === 'cajas' ? nh + (nh == 1 ? ' caja' : ' cajas') + (np && np != nh ? ' · ' + np + (np == 1 ? ' etiqueta' : ' etiquetas') : '')
                         : termica ? (np && np != nh ? nh + ' sellos · ' + np + (np == 1 ? ' etiqueta' : ' etiquetas') : nh + (nh == 1 ? ' etiqueta' : ' etiquetas'))
                         : fluida ? 'se acomoda al papel de la impresora' : nh + (nh == 1 ? ' hoja' : ' hojas');
                 } catch (_) {}
@@ -4012,8 +4121,11 @@
             else if (g === 'extra') f[v] = !f[v];
             else if (g === 'impresora') f.impresora = v;
             else if (g === 'implant') f.impPlant[f.plantilla] = v;
+            else if (g === 'etqmodo') f.etqModo = v;
+            else if (g === 'cjopc') { f.cajasOpc[v] = !f.cajasOpc[v]; f.cajas[v] = f.cajasOpc[v]; }
+            else if (a === 'cjtodas') { f.cajas.desde = 1; f.cajas.hasta = f.cajas.total; }
             else if (g === 'tipo' || g === 'hoja' || g === 'orient' || g === 'letra' || g === 'productos' || g === 'plantilla' || g === 'copias') f[g] = v;
-            else if (a === 'antes') f = Object.assign(jatFormaLimpia(null), { tipo: f.tipo, impresora: f.impresora, impPlant: f.impPlant, plantilla: f.plantilla });
+            else if (a === 'antes') f = Object.assign(jatFormaLimpia(null), { tipo: f.tipo, impresora: f.impresora, impPlant: f.impPlant, plantilla: f.plantilla, etqModo: f.etqModo, cajas: f.cajas });
             else if (a === 'plnueva') { vista = 'editor'; ed = jatPlantillaLimpia({ nombre: '', ancho: 50, alto: 25, cols: 1, filas: 1, campos: [{ k: 'producto', t: 2 }, { k: 'barras', t: 2 }, { k: 'codigo', t: 2 }] }); box.innerHTML = ''; ultimoHtml = ''; }
             else if (a === 'pleditar') {
                 const P = jatPlantilla(f.plantilla);

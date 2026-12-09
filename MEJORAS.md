@@ -450,3 +450,9 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-12-08: pedido de Jorge: las plantillas TSC quedan en **4 × 4 pulgadas (101,6 × 101,6 mm)**, el tamaño que él elige
   al imprimir en la TSC (8 sellos de 50,8 × 25,4 mm, 4 sellos de 50,8 × 50,8 mm o 1 grande). En el editor el botón
   "TSC 4 × 4 pulgadas" pone 101,6 × 101,6 mm y las medidas aceptan decimales.
+- 2026-12-08: idea de Jorge: **etiquetas de cajas numeradas** ("la guía dice 50 cajas local Centro → CENTRO 1/50, 2/50…").
+  En Etiquetas térmicas › "Cajas numeradas": destino (por defecto el destino del egreso), total de cajas, imprimir de la caja X
+  a la Y (para reimprimir una dañada) y si lleva N.º del egreso, fecha y código de barras del egreso. Usa el tamaño y los
+  sellos de la plantilla elegida (Zebra 50 × 25, TSC 4 × 4 con 8, 4 o 1). Destino y total se recuerdan por egreso
+  (respaldo en Config/cajas_por_egreso.json). Probado: 50 cajas = 7 etiquetas TSC de 8 sellos; nada se corta; el código
+  de barras del egreso se lee.
