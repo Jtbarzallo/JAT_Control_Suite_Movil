@@ -456,3 +456,8 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   sellos de la plantilla elegida (Zebra 50 × 25, TSC 4 × 4 con 8, 4 o 1). Destino y total se recuerdan por egreso
   (respaldo en Config/cajas_por_egreso.json). Probado: 50 cajas = 7 etiquetas TSC de 8 sellos; nada se corta; el código
   de barras del egreso se lee.
+- 2026-12-08: pedido de Jorge (la letra impresa era "muy negra, muy ancha, falta de estética"): en "Según la impresora" la
+  revisión usa una **letra fina (Inter, licencia libre) guardada dentro del programa**, **sin negrita** (opción B que eligió),
+  líneas delgadas, y la letra **Normal del mismo tamaño que la de su celular** (mayúscula de 1,7 mm). Espacio entre líneas
+  ajustado para que entren **57 productos en la primera hoja A4**, igual que su guía de remisión. Pequeña = unos 72,
+  Grande = unos 40, Muy grande = unos 26.
