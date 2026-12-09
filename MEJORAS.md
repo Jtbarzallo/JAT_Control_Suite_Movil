@@ -464,3 +464,6 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-12-08: pedido de Jorge: en el reporte de revisión, la lista "Productos que faltan" (que sale al principio, para tener
   presente qué falta sacar o corregir en el egreso) lleva el **N.º de línea del egreso** de cada producto. También en la
   lista de pendientes de la ventana de cierre.
+- 2026-12-08: pedido de Jorge: las **firmas (Sacado por / Revisado por / Fecha) salen por defecto** al final de la
+  impresión de la revisión (las elecciones guardadas antes pasan una vez a "con firmas"; se pueden quitar en Extras),
+  y también al final del reporte de revisión.

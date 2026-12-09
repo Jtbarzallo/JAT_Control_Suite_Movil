@@ -3275,7 +3275,7 @@
     // 8 dic 2026: la hoja por defecto es "Según la impresora" (se ajusta al papel y tamaño que elijas en la impresora).
     // "Por defecto" vuelve a eso. Las etiquetas térmicas usan plantillas que arma Jorge.
     const JAT_FI_KEY = 'jat_forma_impresion', JAT_REG_KEY = 'jat_registro_impresiones';
-    const JAT_FI_DEF = { ver: 2, tipo: 'lista', hoja: 'IMPRESORA', orient: 'v', letra: 'normal', productos: 'todos', firmas: false, codigoEgreso: false, ahorro: false, impresora: '',
+    const JAT_FI_DEF = { ver: 3, tipo: 'lista', hoja: 'IMPRESORA', orient: 'v', letra: 'normal', productos: 'todos', firmas: true, codigoEgreso: false, ahorro: false, impresora: '',
         plantilla: 'z5025', copias: 'producto', impPlant: {}, etqModo: 'productos', cajasOpc: { egreso: true, barras: true, fecha: true },
         cols: { cod: true, cant: true, est: true, fe: true, ho: true, obs: true } };
     const JAT_HOJAS = { IMPRESORA: [210, 297, '🖨️ Según la impresora'], A3: [297, 420, 'A3'], A4: [210, 297, 'A4'], CARTA: [215.9, 279.4, 'Carta'], OFICIO: [215.9, 330.2, 'Oficio'] };
@@ -3305,11 +3305,13 @@
             if (typeof f.impRollo.t100100 === 'string' && f.impRollo.t100100) ['tsc8', 'tsc4', 'tscg'].forEach(k => { r.impPlant[k] = f.impRollo.t100100; });
         }
         // Una hoja guardada antes del 8 dic 2026 (A3 fijo) pasa una sola vez a "Según la impresora"
-        if (f.ver === 2 && JAT_HOJAS[f.hoja]) r.hoja = f.hoja;
+        if (f.ver >= 2 && JAT_HOJAS[f.hoja]) r.hoja = f.hoja;
         if (f.orient === 'h' || f.orient === 'v') r.orient = f.orient;
         if (JAT_LETRAS[f.letra]) r.letra = f.letra;
         if (['todos', 'verificados', 'pendientes'].includes(f.productos)) r.productos = f.productos;
-        ['firmas', 'codigoEgreso', 'ahorro'].forEach(k => { if (typeof f[k] === 'boolean') r[k] = f[k]; });
+        ['codigoEgreso', 'ahorro'].forEach(k => { if (typeof f[k] === 'boolean') r[k] = f[k]; });
+        // Desde el 8 dic 2026 las firmas (Sacado por / Revisado por / Fecha) salen por defecto: una elección guardada antes pasa una vez a sí
+        if (f.ver >= 3 && typeof f.firmas === 'boolean') r.firmas = f.firmas;
         if (typeof f.impresora === 'string') r.impresora = f.impresora.slice(0, 200);
         if (f.cols && typeof f.cols === 'object') Object.keys(r.cols).forEach(k => { if (typeof f.cols[k] === 'boolean') r.cols[k] = f.cols[k]; });
         return r;
@@ -8071,6 +8073,9 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
         faltan.map(p => '<tr class="no"><td><b>' + ((e.productos || []).indexOf(p) + 1) + '</b></td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(getVerifiedQty(p)) + ' / ' + qty(getExpectedQty(p)) + '</td></tr>').join('') + '</table>' : '<h2>Todos los productos están marcados</h2>') +
       '<h2>Línea de tiempo (cada disparo en orden)</h2>' + (filasT ? '<table><tr><th>#</th><th>Fecha</th><th>Hora</th><th>Qué pasó</th><th>Código</th><th>Producto</th></tr>' + filasT + '</table>' : '<p>Sin disparos registrados.</p>') +
       '<h2>Todos los productos</h2><table><tr><th>#</th><th>Código</th><th>Producto</th><th>Cant.</th><th>Estado</th><th>Fecha y hora marcado</th></tr>' + filasP + '</table>' +
+      // 8 dic 2026: firmas por defecto (pedido de Jorge)
+      '<div style="display:flex;gap:10mm;margin-top:16mm;text-align:center;font-weight:600;break-inside:avoid;page-break-inside:avoid">' +
+        ['Sacado por', 'Revisado por', 'Fecha'].map(t => '<div style="flex:1"><div style="border-bottom:1px solid #000;height:12mm;margin-bottom:4px"></div>' + t + '</div>').join('') + '</div>' +
       '<div class="pie">JAT Control Suite — Reporte de revisión impreso el ' + fh(ahora) + '</div></body></html>';
   }
   function imprimirHTML(html) {
