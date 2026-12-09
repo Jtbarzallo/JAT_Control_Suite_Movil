@@ -4424,7 +4424,7 @@
             fecha: new Date().toISOString()
         };
         if (incluirProductos) {
-            resumen.pendientes = pendientes.map(p => ({ barcode: p.barcode, productName: p.productName, esperado: getExpectedQty(p), revisado: getVerifiedQty(p), faltan: getExpectedQty(p) - getVerifiedQty(p) }));
+            resumen.pendientes = pendientes.map(p => ({ linea: productos.indexOf(p) + 1, barcode: p.barcode, productName: p.productName, esperado: getExpectedQty(p), revisado: getVerifiedQty(p), faltan: getExpectedQty(p) - getVerifiedQty(p) }));
             resumen.series = conSeries.map(p => ({ barcode: p.barcode, productName: p.productName, series: p.seriesEntries || [] }));
             resumen.observaciones = conObs.map(p => ({ barcode: p.barcode, productName: p.productName, texto: p.seriesTexto || p.observacion || '' }));
         }
@@ -4443,7 +4443,7 @@
         const v = validarIntegridadEgreso();
         const r = generarResumenDiferencias(true);
         const pct = r.totalUnidades > 0 ? Math.round((r.verificados / r.totalUnidades) * 100) : 0;
-        const listaPend = r.pendientes.slice(0, 12).map(p => `<tr><td>${htmlSeguro(p.barcode)}</td><td>${formatearQty(p.revisado)}/${formatearQty(p.esperado)}</td><td>${formatearQty(p.faltan)}</td><td>${htmlSeguro(p.productName)}</td></tr>`).join('') || '<tr><td colspan="4">Sin pendientes</td></tr>';
+        const listaPend = r.pendientes.slice(0, 12).map(p => `<tr><td><strong>${p.linea || ''}</strong></td><td>${htmlSeguro(p.barcode)}</td><td>${formatearQty(p.revisado)}/${formatearQty(p.esperado)}</td><td>${formatearQty(p.faltan)}</td><td>${htmlSeguro(p.productName)}</td></tr>`).join('') || '<tr><td colspan="5">Sin pendientes</td></tr>';
         const errores = v.errores.map(e => `<li>${htmlSeguro(e)}</li>`).join('') || '<li>Sin errores críticos de integridad</li>';
         const adv = v.advertencias.map(e => `<li>${htmlSeguro(e)}</li>`).join('') || '<li>Sin advertencias</li>';
         const html = `
@@ -4460,7 +4460,7 @@
                 <div><strong>Advertencias</strong><ul>${adv}</ul></div>
             </div>
             <h4>Pendientes principales</h4>
-            <table class="table-mini"><tr><th>Código</th><th>Revisado</th><th>Faltan</th><th>Producto</th></tr>${listaPend}</table>
+            <table class="table-mini"><tr><th>Línea</th><th>Código</th><th>Revisado</th><th>Faltan</th><th>Producto</th></tr>${listaPend}</table>
             <div class="audit-note" style="margin-top:12px;">No se recomienda finalizar con pendientes. Si lo haces, el reporte guardará constancia del cierre con diferencias.</div>
         `;
         document.getElementById('cierreResumenContainer').innerHTML = html;
@@ -8066,8 +8066,9 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
       '<b>Avance:</b> ' + qty(r.ver) + ' de ' + qty(r.tot) + ' unidades (' + r.pct + ' %) · <b>Códigos marcados:</b> ' + r.marcados + ' de ' + r.codigos + ' · <b>Faltan:</b> ' + r.faltan +
       (r.pri ? '<br><b>Primer disparo:</b> ' + fh(r.pri.fecha) + ' · <b>Último disparo:</b> ' + fh(r.ult.fecha) : '') + '</div>' +
       '<div class="ult">' + ultimoTexto(r) + '</div>' +
-      (faltan.length ? '<h2>Productos que faltan (' + faltan.length + ')</h2><table><tr><th>Código</th><th>Producto</th><th>Marcado / Pedido</th></tr>' +
-        faltan.map(p => '<tr class="no"><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(getVerifiedQty(p)) + ' / ' + qty(getExpectedQty(p)) + '</td></tr>').join('') + '</table>' : '<h2>Todos los productos están marcados</h2>') +
+      // 8 dic 2026 (pedido de Jorge): cada producto que falta lleva su N.º de línea del egreso, para ubicarlo y sacarlo o corregir el egreso
+      (faltan.length ? '<h2>Productos que faltan (' + faltan.length + ')</h2><table><tr><th>Línea</th><th>Código</th><th>Producto</th><th>Marcado / Pedido</th></tr>' +
+        faltan.map(p => '<tr class="no"><td><b>' + ((e.productos || []).indexOf(p) + 1) + '</b></td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(getVerifiedQty(p)) + ' / ' + qty(getExpectedQty(p)) + '</td></tr>').join('') + '</table>' : '<h2>Todos los productos están marcados</h2>') +
       '<h2>Línea de tiempo (cada disparo en orden)</h2>' + (filasT ? '<table><tr><th>#</th><th>Fecha</th><th>Hora</th><th>Qué pasó</th><th>Código</th><th>Producto</th></tr>' + filasT + '</table>' : '<p>Sin disparos registrados.</p>') +
       '<h2>Todos los productos</h2><table><tr><th>#</th><th>Código</th><th>Producto</th><th>Cant.</th><th>Estado</th><th>Fecha y hora marcado</th></tr>' + filasP + '</table>' +
       '<div class="pie">JAT Control Suite — Reporte de revisión impreso el ' + fh(ahora) + '</div></body></html>';

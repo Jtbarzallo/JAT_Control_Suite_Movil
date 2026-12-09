@@ -461,3 +461,6 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   líneas delgadas, y la letra **Normal del mismo tamaño que la de su celular** (mayúscula de 1,7 mm). Espacio entre líneas
   ajustado para que entren **57 productos en la primera hoja A4**, igual que su guía de remisión. Pequeña = unos 72,
   Grande = unos 40, Muy grande = unos 26.
+- 2026-12-08: pedido de Jorge: en el reporte de revisión, la lista "Productos que faltan" (que sale al principio, para tener
+  presente qué falta sacar o corregir en el egreso) lleva el **N.º de línea del egreso** de cada producto. También en la
+  lista de pendientes de la ventana de cierre.
