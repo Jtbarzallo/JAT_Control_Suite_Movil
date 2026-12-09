@@ -447,3 +447,6 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   fecha, series y texto libre (ej. "FRÁGIL"). Si algo no entra, el sello se achica solo. 4 plantillas listas (Zebra 50 × 25,
   TSC 8 sellos, TSC 4 sellos, TSC grande) que se pueden copiar y cambiar. Impresora recordada por plantilla (app de PC).
   Respaldo en Config/plantillas_etiquetas.json. Arreglo: en Venta el nombre JAT_CAMPOS chocaba (se renombró JAT_ETQ_CAMPOS).
+- 2026-12-08: pedido de Jorge: las plantillas TSC quedan en **4 × 4 pulgadas (101,6 × 101,6 mm)**, el tamaño que él elige
+  al imprimir en la TSC (8 sellos de 50,8 × 25,4 mm, 4 sellos de 50,8 × 50,8 mm o 1 grande). En el editor el botón
+  "TSC 4 × 4 pulgadas" pone 101,6 × 101,6 mm y las medidas aceptan decimales.

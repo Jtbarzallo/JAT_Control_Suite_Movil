@@ -3603,11 +3603,12 @@
     const JAT_PL_BASE = [
         { id: 'z5025', nombre: 'Zebra 50 × 25', ancho: 50, alto: 25, cols: 1, filas: 1, corte: false, fija: true,
           campos: [{ k: 'producto', t: 2 }, { k: 'barras', t: 2 }, { k: 'codigo', t: 2 }, { k: 'unidad', t: 1 }] },
-        { id: 'tsc8', nombre: 'TSC 8 sellos de 5 × 2,5', ancho: 100, alto: 100, cols: 2, filas: 4, corte: true, fija: true,
+        // TSC: rollo de 4 × 4 pulgadas = 101,6 × 101,6 mm (Jorge imprime eligiendo 4 × 4 en la impresora)
+        { id: 'tsc8', nombre: 'TSC 4 × 4 · 8 sellos', ancho: 101.6, alto: 101.6, cols: 2, filas: 4, corte: true, fija: true,
           campos: [{ k: 'producto', t: 2 }, { k: 'barras', t: 2 }, { k: 'codigo', t: 2 }, { k: 'unidad', t: 1 }] },
-        { id: 'tsc4', nombre: 'TSC 4 sellos de 5 × 5', ancho: 100, alto: 100, cols: 2, filas: 2, corte: true, fija: true,
+        { id: 'tsc4', nombre: 'TSC 4 × 4 · 4 sellos', ancho: 101.6, alto: 101.6, cols: 2, filas: 2, corte: true, fija: true,
           campos: [{ k: 'producto', t: 3 }, { k: 'barras', t: 3 }, { k: 'codigo', t: 2 }, { k: 'unidad', t: 1 }] },
-        { id: 'tscg', nombre: 'TSC grande 10 × 10', ancho: 100, alto: 100, cols: 1, filas: 1, corte: false, fija: true,
+        { id: 'tscg', nombre: 'TSC 4 × 4 · grande', ancho: 101.6, alto: 101.6, cols: 1, filas: 1, corte: false, fija: true,
           campos: [{ k: 'egreso', t: 1 }, { k: 'producto', t: 3 }, { k: 'barras', t: 3 }, { k: 'codigo', t: 2 }, { k: 'cantidad', t: 2 }, { k: 'unidad', t: 1 }, { k: 'series', t: 1 }] }
     ];
     function jatPlantillaLimpia(p) {
@@ -3629,9 +3630,11 @@
         try { localStorage.setItem(JAT_PL_KEY, JSON.stringify(limpia)); } catch (_) {}
         jatRespaldoTexto('Config/plantillas_etiquetas.json', JSON.stringify(limpia, null, 2));
     }
+    const jatMm = v => String(Math.round(v * 10) / 10).replace('.', ',');
     function jatTextoPlantilla(P) {
         const n = P.cols * P.filas;
-        return P.ancho + ' × ' + P.alto + ' mm' + (n > 1 ? ', ' + n + ' sellos de ' + (Math.round(P.ancho / P.cols * 10) / 10) + ' × ' + (Math.round(P.alto / P.filas * 10) / 10) + ' mm' : '');
+        return jatMm(P.ancho) + ' × ' + jatMm(P.alto) + ' mm' + (P.ancho === 101.6 && P.alto === 101.6 ? ' (4 × 4 pulgadas)' : '') +
+            (n > 1 ? ', ' + n + ' sellos de ' + jatMm(P.ancho / P.cols) + ' × ' + jatMm(P.alto / P.filas) + ' mm' : '');
     }
     // Barra más fina en puntos enteros de 203 dpi (0,125 mm) para que la pistola la lea bien
     function jatModuloTermico(texto, anchoMm, maxMod) {
@@ -3850,7 +3853,7 @@
                 '<div class="fi-res">Plantilla "' + e(P.nombre) + '": ' + jatTextoPlantilla(P) + '<br>' + (porH > 1
                         ? cant + ' sello' + (cant === 1 ? '' : 's') + ' en ' + Math.ceil(cant / porH) + ' etiqueta' + (Math.ceil(cant / porH) === 1 ? '' : 's')
                         : cant + ' etiqueta' + (cant === 1 ? '' : 's')) + (impG && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(impG) : '') +
-                    '<br><span style="font-weight:700">Se imprime con la configuración de la impresora: el tamaño de etiqueta en la impresora debe ser ' + P.ancho + ' × ' + P.alto + ' mm.</span></div>' +
+                    '<br><span style="font-weight:700">Se imprime con la configuración de la impresora: el tamaño de etiqueta en la impresora debe ser ' + (P.ancho === 101.6 && P.alto === 101.6 ? '4 × 4 pulgadas' : jatMm(P.ancho) + ' × ' + jatMm(P.alto) + ' mm') + '.</span></div>' +
                 acciones();
         }
         function tipos() {
@@ -3905,19 +3908,19 @@
         function editorHtml() {
             const P = ed, n = P.cols * P.filas, existe = jatPlantillasUsuario().some(p => p.id === P.id);
             const mini = (g, v, txt, sel, dis, tit) => '<button type="button" class="fi-mini" data-g="' + g + '" data-v="' + e(v) + '" aria-pressed="' + (sel ? 'true' : 'false') + '"' + (dis ? ' disabled' : '') + (tit ? ' title="' + e(tit) + '"' : '') + '>' + txt + '</button>';
-            const presets = [['50x25', 'Zebra 50 × 25 mm'], ['100x100', 'TSC 100 × 100 mm'], ['100x50', '100 × 50 mm'], ['58x40', '58 × 40 mm'], ['40x30', '40 × 30 mm']];
+            const presets = [['50x25', 'Zebra 50 × 25 mm'], ['101.6x101.6', 'TSC 4 × 4 pulgadas'], ['100x100', '100 × 100 mm'], ['100x50', '100 × 50 mm'], ['58x40', '58 × 40 mm'], ['40x30', '40 × 30 mm']];
             const usados = P.campos.map(c => c.k);
             return '<h3>🏷️ ' + (existe ? 'Cambiar plantilla' : 'Nueva plantilla') + '</h3>' +
                 '<div class="fi-sub">Tú decides qué lleva cada etiqueta. La vista previa usa los productos de este egreso.</div>' +
                 '<div class="fi-g"><div class="fi-t">Nombre de la plantilla</div><input class="fi-in" id="plNombre" maxlength="40" value="' + e(P.nombre) + '"></div>' +
                 '<div class="fi-g"><div class="fi-t">Tamaño de la etiqueta del rollo</div><div class="fi-ops">' +
                     presets.map(p => op('pltam', p[0], p[1], P.ancho + 'x' + P.alto === p[0])).join('') + '</div>' +
-                    '<div class="fi-nums">Ancho <input type="number" class="fi-num" id="plAncho" min="15" max="200" step="1" value="' + P.ancho + '"> mm &nbsp;×&nbsp; Alto <input type="number" class="fi-num" id="plAlto" min="10" max="300" step="1" value="' + P.alto + '"> mm</div></div>' +
+                    '<div class="fi-nums">Ancho <input type="number" class="fi-num" id="plAncho" min="15" max="200" step="0.1" value="' + P.ancho + '"> mm &nbsp;×&nbsp; Alto <input type="number" class="fi-num" id="plAlto" min="10" max="300" step="0.1" value="' + P.alto + '"> mm</div></div>' +
                 '<div class="fi-g"><div class="fi-t">Sellos en cada etiqueta (para cortar)</div>' +
                     '<div class="fi-nums">Columnas ' + [1, 2, 3, 4].map(k => mini('plcol', k, k, P.cols === k)).join('') + '</div>' +
                     '<div class="fi-nums">Filas ' + [1, 2, 3, 4, 5, 6].map(k => mini('plfil', k, k, P.filas === k)).join('') + '</div>' +
                     '<div class="fi-ops" style="margin-top:8px">' + op('plcorte', '1', '✂️ Líneas para cortar', P.corte, n === 1) + '</div>' +
-                    '<div style="font-size:16px;font-weight:800;color:#0b2545;margin-top:6px">= ' + (n === 1 ? '1 sello' : n + ' sellos') + ' de ' + (Math.round(P.ancho / P.cols * 10) / 10) + ' × ' + (Math.round(P.alto / P.filas * 10) / 10) + ' mm</div></div>' +
+                    '<div style="font-size:16px;font-weight:800;color:#0b2545;margin-top:6px">= ' + (n === 1 ? '1 sello' : n + ' sellos') + ' de ' + jatMm(P.ancho / P.cols) + ' × ' + jatMm(P.alto / P.filas) + ' mm</div></div>' +
                 '<div class="fi-g"><div class="fi-t">Qué lleva cada sello (en este orden)</div>' +
                     P.campos.map((c, i) => '<div class="fi-row"><span class="fi-nom">' + (i + 1) + '. ' + JAT_ETQ_CAMPOS[c.k] + '</span>' +
                         (c.k === 'texto' ? '<input class="fi-in" data-txt="' + i + '" maxlength="60" placeholder="Escribe el texto (ej. FRÁGIL)" value="' + e(c.txt || '') + '">' : '') +
@@ -3936,7 +3939,7 @@
             if (nom) nom.addEventListener('input', () => { ed.nombre = nom.value; });
             const medida = (id, campo, a, b) => {
                 const inp = box.querySelector(id); if (!inp) return;
-                inp.addEventListener('change', () => { const v = Math.round(Number(inp.value)); ed[campo] = isFinite(v) ? Math.min(b, Math.max(a, v)) : ed[campo]; pintar(); });
+                inp.addEventListener('change', () => { const v = Math.round(Number(String(inp.value).replace(',', '.')) * 10) / 10; ed[campo] = isFinite(v) ? Math.min(b, Math.max(a, v)) : ed[campo]; pintar(); });
             };
             medida('#plAncho', 'ancho', 15, 200); medida('#plAlto', 'alto', 10, 300);
             box.querySelectorAll('input[data-txt]').forEach(inp => inp.addEventListener('input', () => {
