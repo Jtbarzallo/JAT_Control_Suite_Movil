@@ -1595,6 +1595,8 @@
     }
 
     async function syncOneDriveNow(mostrarMensaje = false) {
+        // 11 dic: si hay marcaciones esperando el guardado completo, se incluyen ya
+        try { if (guardadoPesadoTimer) guardarTodoAhora(); } catch (_) {}
         const secuenciaInicio = persistWriteSeq;
         const respaldo = {
             app: 'JAT Control Suite',
@@ -2134,6 +2136,7 @@
             if (ub) { unidad = ub[1].toUpperCase(); bodega = ub[2].trim(); }
             productos.push(normalizarProducto({
                 fuenteOrden: 'codigo-cantidad-producto-validado',
+                lineaEgreso: productos.length + 1, // 11 dic: N.º de línea exacto del egreso
                 barcode: String(barcode).trim(),
                 productName: nombre.substring(0, 220),
                 unidad,
@@ -3269,7 +3272,7 @@
         const filas = currentProductos.map((p, i) => {
             const fh = fechaHoraEscaneo(p), k = fh.indexOf(' ');
             return {
-                n: String(i + 1), cod: String(p.barcode || ''), desc: String(p.productName || ''),
+                n: String(p.lineaEgreso || (i + 1)), cod: String(p.barcode || ''), desc: String(p.productName || ''),
                 cant: formatearQty(getVerifiedQty(p)) + ' / ' + formatearQty(getExpectedQty(p)),
                 ok: isProductoVerificado(p),
                 fecha: fh ? (k > 0 ? fh.slice(0, k) : fh) : '', hora: (fh && k > 0) ? fh.slice(k + 1) : '',
@@ -3486,7 +3489,12 @@
             // SEGÚN LA IMPRESORA (8 dic 2026): no se fuerza tamaño de hoja; la tabla ocupa el ancho del papel que elijas en la
             // impresora (A3, A4…), la letra es más chica y la cabecera de columnas se repite en cada hoja. Así salen todas las columnas.
             const F = L[4], kk = F / 8.7;
-            const cuerpo = etq ? '<div class="etqs">' + items + '</div>' : '<table class="tabla">' + thead + '<tbody>' + items + '</tbody></table>';
+            // 11 dic 2026 (pedido de Jorge): primero, arriba, los productos que FALTAN con su N.º de línea exacto del egreso
+            const pend = D.filas.filter(x => !x.ok);
+            const faltanArriba = (!etq && f.productos !== 'verificados' && pend.length) ?
+                '<div class="faltan"><b>FALTAN ' + pend.length + ' DE ' + D.filas.length + ' LÍNEAS</b><table class="tabla"><thead><tr><th class="c-n">Línea</th><th class="c-cod">Código</th><th class="c-desc">Producto</th><th class="c-cant">Cant.</th></tr></thead><tbody>' +
+                pend.map(x => '<tr><td class="c-n"><b>' + x.n + '</b></td><td class="c-cod">' + e(x.cod) + '</td><td class="c-desc">' + e(x.desc) + '</td><td class="c-cant">' + e(x.cant) + '</td></tr>').join('') + '</tbody></table></div>' : '';
+            const cuerpo = faltanArriba + (etq ? '<div class="etqs">' + items + '</div>' : '<table class="tabla">' + thead + '<tbody>' + items + '</tbody></table>');
             const htmlF = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="jat-hoja" content="IMPRESORA v"><title>${e(D.nombre)}</title>
         <style>
             *{box-sizing:border-box}
@@ -3518,6 +3526,7 @@
             .firmas{display:flex;gap:10mm;margin-top:14mm;font-size:${(10 * kk).toFixed(1)}px;font-weight:600;text-align:center;break-inside:avoid;page-break-inside:avoid}
             .firmas>div{flex:1}
             .firmas .ln{border-bottom:1.2px solid #000;height:12mm;margin-bottom:4px}
+            .faltan{border:1.2px solid #000;padding:2mm 3mm;margin-bottom:4mm}.faltan>b{display:block;margin-bottom:1mm}
             @media screen{body{background:#c9ced6;padding:10px}.doc{background:#fff;width:194mm;margin:0 auto;padding:8mm;outline:1px solid #888}}
         </style></head><body><div class="doc">${cab}${cuerpo}${f.firmas ? firmas : ''}</div></body></html>`;
             return { html: htmlF, n: filas.length, total: D.filas.length, nombre: D.nombre, pageSize: null, horizontal: false, porDefecto: true };
@@ -4647,12 +4656,31 @@
 
 
     // ---- ABRIR EGRESO GUARDADO (.json / .hat) ----
+    function avanceDeEgreso(e) {
+        let t = 0, ver = 0;
+        (e && Array.isArray(e.productos) ? e.productos : []).forEach(p => {
+            ver += getVerifiedQty(p);
+            (Array.isArray(p.historialMovimientos) ? p.historialMovimientos : []).forEach(m => { const n = Date.parse(m && m.fecha || ''); if (!isNaN(n) && n > t) t = n; });
+        });
+        if (!t) { const n = Date.parse(e && (e.ultimoGuardado || e.persistencia?.fechaGuardado) || ''); if (!isNaN(n)) t = n; }
+        return { t, ver };
+    }
+    function masAvanzado(a, b) { // true si a tiene más avance que b
+        const x = avanceDeEgreso(a), y = avanceDeEgreso(b);
+        return x.t !== y.t ? x.t > y.t : x.ver > y.ver;
+    }
     function aplicarEgresoCargado(egreso) {
         if (!egreso || !Array.isArray(egreso.productos)) {
             showAlert('Archivo no válido: no contiene un egreso con productos', 'error');
             return false;
         }
         guardarTodoAhora(); // 11 dic: lo pendiente se guarda antes de cambiar de egreso
+        // 11 dic: si el programa ya tiene ESTE egreso con más avance que el archivo, no se pisa sin preguntar
+        const yaEsta = egresosGuardados.find(e => (egreso.id && e.id === egreso.id) || (egreso.secuencial && e.secuencial === egreso.secuencial) || (egreso.nombre && e.nombre === egreso.nombre));
+        if (yaEsta && yaEsta !== egreso && masAvanzado(yaEsta, egreso)) {
+            const a = avanceDeEgreso(yaEsta), b = avanceDeEgreso(egreso);
+            if (confirm(`El programa ya tiene este egreso con MÁS avance (${formatearQty(a.ver)} revisados) que el archivo (${formatearQty(b.ver)}).\n\nAceptar = abrir el del programa (recomendado)\nCancelar = abrir el archivo más atrasado`)) egreso = yaEsta;
+        }
         currentEgreso = egreso;
         currentProductos = JSON.parse(JSON.stringify(egreso.productos || [])).map(normalizarProducto);
         if (currentEgreso) { const _rec = aplicarDiarioSiHay(currentEgreso, currentProductos); if (_rec > 0) setTimeout(() => { showAlert('🔁 Se recuperaron ' + _rec + ' marcaciones que no alcanzaron a guardarse', 'success'); autoGuardarEgreso('recuperado_diario'); }, 600); } // 11 dic
@@ -10512,12 +10540,15 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
   function htmlReporte(e) {
     const r = resumen(e), ahora = new Date();
     const faltan = (e.productos || []).filter(p => getVerifiedQty(p) < getExpectedQty(p));
+    // 11 dic 2026 (pedido de Jorge): los productos que faltan van PRIMERO, arriba, con su N.º de línea exacto del egreso
+    const FALTAN_ARRIBA = (faltan.length ? '<h2>⚠ FALTAN ' + faltan.length + ' PRODUCTOS (revisar primero)</h2><table><tr><th>Línea</th><th>Código</th><th>Producto</th><th>Marcado / Pedido</th></tr>' +
+        faltan.map(p => '<tr class="no"><td><b>' + (p.lineaEgreso || ((e.productos || []).indexOf(p) + 1)) + '</b></td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(getVerifiedQty(p)) + ' / ' + qty(getExpectedQty(p)) + '</td></tr>').join('') + '</table>' : '<h2>Todos los productos están marcados</h2>');
     const filasT = r.ev.map((x, k) => '<tr class="' + x.tipo + '"><td>' + (k + 1) + '</td><td>' + dia(x.fecha) + '</td><td><b>' + hora(x.fecha) + '</b></td><td>' +
       (x.tipo === 'mar' ? '✔ Marcado' + (x.cant > 1 ? ' +' + qty(x.cant) : '') : x.tipo === 'des' ? '✖ Desmarcado ' + qty(x.cant) : '⚠ Repetido') +
       '</td><td class="mono">' + esc(x.p.barcode || '') + '</td><td><b>' + esc(x.p.productName || '') + '</b></td></tr>').join('');
     const filasP = (e.productos || []).map((p, i) => { const v = getVerifiedQty(p), ex = getExpectedQty(p);
       const m = r.ev.filter(x => x.p === p && x.tipo !== 'rep');
-      return '<tr class="' + (v >= ex ? 'ok' : 'no') + '"><td>' + (i + 1) + '</td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(v) + ' / ' + qty(ex) + '</td><td>' +
+      return '<tr class="' + (v >= ex ? 'ok' : 'no') + '"><td>' + (p.lineaEgreso || (i + 1)) + '</td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(v) + ' / ' + qty(ex) + '</td><td>' +
         (v >= ex ? '✔ MARCADO' : v > 0 ? '◐ INCOMPLETO' : '✖ NO MARCADO') + '</td><td>' + m.map(x => (x.tipo === 'des' ? '✖ desmarcado ' : '✔ ') + fh(x.fecha)).join('<br>') + '</td></tr>'; }).join('');
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reporte de revisión ' + esc(nombreDe(e)) + '</title><style>' +
       'body{font-family:Segoe UI,Arial,sans-serif;color:#000;margin:18px;font-size:12.5px}h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px;border-bottom:2px solid #000}' +
@@ -10525,14 +10556,12 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
       'table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:4px 6px;text-align:left;vertical-align:top}th{background:#ddd}' +
       '.mono{font-family:Consolas,monospace}tr.no td{background:#ffe1e1}tr.des td{background:#ffe1e1}tr.rep td{background:#fff3cd}' +
       '.pie{margin-top:14px;font-size:11px;border-top:1px solid #000;padding-top:6px}@page{size:A4 portrait;margin:10mm}</style></head><body>' +
-      '<h1>REPORTE DE REVISIÓN — ' + esc(nombreDe(e)) + '</h1>' +
+      '<h1>REPORTE DE REVISIÓN — ' + esc(nombreDe(e)) + '</h1>' + FALTAN_ARRIBA +
       '<div class="res">' + (e.bodegaOrigen ? '<b>Origen:</b> ' + esc(e.bodegaOrigen) + ' &nbsp; ' : '') + (e.bodegaDestino ? '<b>Destino:</b> ' + esc(e.bodegaDestino) + '<br>' : '') +
       '<b>Avance:</b> ' + qty(r.ver) + ' de ' + qty(r.tot) + ' unidades (' + r.pct + ' %) · <b>Códigos marcados:</b> ' + r.marcados + ' de ' + r.codigos + ' · <b>Faltan:</b> ' + r.faltan +
       (r.pri ? '<br><b>Primer disparo:</b> ' + fh(r.pri.fecha) + ' · <b>Último disparo:</b> ' + fh(r.ult.fecha) : '') + '</div>' +
       '<div class="ult">' + ultimoTexto(r) + '</div>' +
-      // 8 dic 2026 (pedido de Jorge): cada producto que falta lleva su N.º de línea del egreso, para ubicarlo y sacarlo o corregir el egreso
-      (faltan.length ? '<h2>Productos que faltan (' + faltan.length + ')</h2><table><tr><th>Línea</th><th>Código</th><th>Producto</th><th>Marcado / Pedido</th></tr>' +
-        faltan.map(p => '<tr class="no"><td><b>' + ((e.productos || []).indexOf(p) + 1) + '</b></td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(getVerifiedQty(p)) + ' / ' + qty(getExpectedQty(p)) + '</td></tr>').join('') + '</table>' : '<h2>Todos los productos están marcados</h2>') +
+
       '<h2>Línea de tiempo (cada disparo en orden)</h2>' + (filasT ? '<table><tr><th>#</th><th>Fecha</th><th>Hora</th><th>Qué pasó</th><th>Código</th><th>Producto</th></tr>' + filasT + '</table>' : '<p>Sin disparos registrados.</p>') +
       '<h2>Todos los productos</h2><table><tr><th>#</th><th>Código</th><th>Producto</th><th>Cant.</th><th>Estado</th><th>Fecha y hora marcado</th></tr>' + filasP + '</table>' +
       // 8 dic 2026: firmas por defecto (pedido de Jorge)
@@ -10556,6 +10585,24 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
       await escribirArchivoOneDrive('Imprimir/' + mes + '/REPORTE_' + base + '.html', new Blob([htmlReporte(e)], { type: 'text/html' }), 'text/html');
       return true;
     } catch (err) { console.warn('Revisiones: guardar reporte', err); return false; }
+  }
+  // 11 dic 2026 (pedido de Jorge): DESCARGAR el reporte de revisión en PDF (faltantes arriba con su N.º de línea).
+  // App de PC: se guarda solo en REVISION DIGITAL › Reportes › <mes> y se abre. En el navegador/celular: se abre la
+  // ventana de impresión para elegir "Guardar como PDF".
+  async function descargarPDF(e) {
+    const html = htmlReporte(e);
+    const base = 'REVISION_' + (typeof safeFileName === 'function' ? safeFileName(nombreDe(e)) : 'Egreso');
+    if (window.jatPC && typeof window.jatPC.guardarPDF === 'function') {
+      aviso('📄 Creando el PDF…', 'info');
+      try {
+        const r = await window.jatPC.guardarPDF(html, base);
+        if (r && r.ok) { aviso('📄 PDF guardado: ' + r.donde, 'success'); return true; }
+        aviso('⚠️ No se pudo crear el PDF: ' + ((r && r.error) || 'error'), 'warning');
+      } catch (err) { aviso('⚠️ No se pudo crear el PDF: ' + err.message, 'warning'); }
+    }
+    imprimirHTML(html);
+    aviso('En la ventana de impresión elige "Guardar como PDF"', 'info');
+    return false;
   }
   async function imprimirEgreso(e) {
     imprimirHTML(htmlReporte(e));
@@ -10601,6 +10648,7 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
             (r.ult ? 'Último disparo: <b>' + esc(r.ult.p.productName || r.ult.p.barcode) + '</b> — <b>' + fh(r.ult.fecha) + '</b>' : 'Sin disparos todavía') +
             (x.en === 'carpeta' ? '<br><small>Leído de la carpeta Egresos</small>' : '') + '</div><div class="row">' +
             '<button type="button" class="oro" data-a="imp" data-k="' + k + '">🖨️ Imprimir reporte</button>' +
+            '<button type="button" class="oro" data-a="pdf" data-k="' + k + '">📄 Descargar PDF</button>' +
             '<button type="button" data-a="tl" data-k="' + k + '">🕒 Línea de tiempo</button>' +
             '<button type="button" class="sec" data-a="ab" data-k="' + k + '">📂 Abrir</button></div></div>'; }).join('')
           : '<div class="jrev-vacio">No hay egresos' + (filtro ? ' con ese nombre' : ' guardados') + '.</div>');
@@ -10643,7 +10691,7 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
     if (inp) { inp.oninput = () => { filtro = inp.value; const pos = inp.selectionStart; clearTimeout(inp._t); inp._t = setTimeout(() => { pintar(); const n = document.querySelector('#jrevModal [data-f]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); }; }
     const sel = m.querySelector('[data-s]'); if (sel) sel.onchange = () => { elegido = lista[+sel.value]; pintar(); };
     m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const x = lista[+b.dataset.k]; if (!x) return;
-      if (b.dataset.a === 'imp') imprimirEgreso(x.e); else if (b.dataset.a === 'tl') { elegido = x; pestana = 'tiempo'; filtro = ''; pintar(); } else abrirEnPrograma(x); });
+      if (b.dataset.a === 'imp') imprimirEgreso(x.e); else if (b.dataset.a === 'pdf') descargarPDF(x.e); else if (b.dataset.a === 'tl') { elegido = x; pestana = 'tiempo'; filtro = ''; pintar(); } else abrirEnPrograma(x); });
   }
 
   window.JATRevisiones = { abrir, imprimirActual: () => { if (typeof currentEgreso !== 'undefined' && currentEgreso) { const e = Object.assign({}, currentEgreso, { productos: (typeof currentProductos !== 'undefined' && currentProductos.length) ? currentProductos : currentEgreso.productos }); imprimirEgreso(e); } else aviso('Abre un egreso primero', 'warning'); }, htmlReporte, resumen };

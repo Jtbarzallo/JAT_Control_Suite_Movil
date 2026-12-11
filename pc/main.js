@@ -11,6 +11,17 @@ const SUBCARPETAS = ['Egresos', 'Backups', 'Reportes', 'Imprimir', 'Config'];
 
 let ventana = null;
 
+// ---------------------------------------------------------------- registro de fallas (11 dic 2026)
+// Todo error queda anotado en Config/registro_fallas.txt (y en la carpeta del programa) para poder ver
+// después por qué se cerró o qué falló, en vez de que el programa se cierre sin explicación.
+function registrarFalla(origen, detalle) {
+  const linea = new Date().toISOString() + ' [' + origen + '] ' + String(detalle && detalle.stack || detalle || '').slice(0, 2000) + '\n';
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'registro_fallas.txt'), linea); } catch (_) {}
+  try { const b = carpetaBase(); if (b) fs.appendFileSync(path.join(b, 'Config', 'registro_fallas.txt'), linea); } catch (_) {}
+}
+process.on('uncaughtException', e => registrarFalla('principal', e));      // ya no se cierra el programa
+process.on('unhandledRejection', e => registrarFalla('principal-promesa', e));
+
 // ---------------------------------------------------------------- configuración
 const archivoConfig = () => path.join(app.getPath('userData'), 'config.json');
 function leerConfig() {
@@ -35,7 +46,13 @@ function buscarCarpetaDefecto() {
   return null;
 }
 
+let cacheBase = { t: 0, v: null };
 function carpetaBase() {
+  // 11 dic: se recuerda 5 s (antes leía la configuración del disco en CADA archivo que guardaba)
+  if (Date.now() - cacheBase.t < 5000 && cacheBase.v) return cacheBase.v;
+  const v = carpetaBaseLeer(); cacheBase = { t: Date.now(), v }; return v;
+}
+function carpetaBaseLeer() {
   const c = leerConfig();
   if (c.carpeta && fs.existsSync(c.carpeta)) return c.carpeta;
   const d = buscarCarpetaDefecto();
@@ -77,6 +94,7 @@ ipcMain.handle('carpeta:elegir', async () => {
   if (r.canceled || !r.filePaths[0]) return null;
   const base = r.filePaths[0];
   guardarConfig({ ...leerConfig(), carpeta: base });
+  cacheBase = { t: 0, v: null };
   prepararSubcarpetas(base);
   return { ruta: base, nombre: path.basename(base) };
 });
@@ -100,20 +118,48 @@ ipcMain.handle('fs:listar', (_e, rel) => {
     .map(d => ({ nombre: d.name, tipo: d.isDirectory() ? 'directory' : 'file' }));
 });
 
-ipcMain.handle('fs:leer', (_e, rel) => {
+// 11 dic 2026: OneDrive bloquea los archivos unos instantes mientras los sube (EBUSY/EPERM/EACCES).
+// Antes eso hacía fallar el guardado o la apertura; ahora se reintenta con pausas cortas.
+const esperar = ms => new Promise(ok => setTimeout(ok, ms));
+const BLOQUEO = /EBUSY|EPERM|EACCES|UNKNOWN|EAGAIN/;
+async function conReintento(fn, veces = 8) {
+  for (let i = 0; ; i++) {
+    try { return fn(); } catch (e) {
+      if (i >= veces || !BLOQUEO.test(e.code || e.message)) throw e;
+      await esperar(80 * (i + 1));
+    }
+  }
+}
+let contadorTmp = 0;
+ipcMain.handle('fs:leer', async (_e, rel) => {
   const r = ruta(rel);
-  const st = fs.statSync(r);
-  return { datos: fs.readFileSync(r), modificado: st.mtimeMs };
+  return conReintento(() => { const st = fs.statSync(r); return { datos: fs.readFileSync(r), modificado: st.mtimeMs }; });
 });
 
-ipcMain.handle('fs:escribir', (_e, rel, datos) => {
+ipcMain.handle('fs:escribir', async (_e, rel, datos) => {
   const r = ruta(rel);
   fs.mkdirSync(path.dirname(r), { recursive: true });
-  const tmp = r + '.jatpc-tmp';
-  fs.writeFileSync(tmp, Buffer.from(datos));
-  fs.renameSync(tmp, r); // escritura segura: el archivo nunca queda a medias
-  return true;
+  // Nombre temporal único: dos guardados a la vez ya no chocan en el mismo archivo temporal
+  const tmp = r + '.' + process.pid + '-' + (++contadorTmp) + '.jatpc-tmp';
+  const buf = Buffer.from(datos);
+  try {
+    await conReintento(() => fs.writeFileSync(tmp, buf));
+    try {
+      await conReintento(() => fs.renameSync(tmp, r)); // escritura segura: el archivo nunca queda a medias
+    } catch (e) {
+      // Si OneDrive no suelta el archivo: se copia encima (sigue siendo completo) y se borra el temporal
+      await conReintento(() => fs.copyFileSync(tmp, r));
+      try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+    }
+    return true;
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+    registrarFalla('guardar ' + rel, e);
+    throw e;
+  }
 });
+
+ipcMain.on('app:registrarFalla', (_e, origen, detalle) => registrarFalla('pagina ' + origen, detalle));
 
 ipcMain.handle('fs:borrar', (_e, rel, recursivo) => {
   fs.rmSync(ruta(rel), { recursive: !!recursivo, force: false });
@@ -244,6 +290,36 @@ ipcMain.handle('imp:imprimir', async (_e, html, o) => {
   }
 });
 
+// ---------------------------------------------------------------- PDF de la revisión (11 dic 2026)
+// Convierte el reporte en PDF (A4) y lo guarda en REVISION DIGITAL › Reportes › <año-mes>; si no hay carpeta, en Descargas.
+ipcMain.handle('pdf:guardar', async (_e, html, nombre) => {
+  const tmp = path.join(app.getPath('temp'), 'jat_pdf_' + Date.now() + '.html');
+  let w = null;
+  try {
+    fs.writeFileSync(tmp, String(html || ''), 'utf8');
+    w = new BrowserWindow({ show: false, width: 1000, height: 1400, webPreferences: { contextIsolation: true, nodeIntegration: false } });
+    await w.loadFile(tmp);
+    await esperar(400);
+    const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
+    const d = new Date(), mes = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    const limpio = String(nombre || 'REVISION').replace(/[^\p{L}\p{N} ._-]/gu, '_').slice(0, 120);
+    const hh = String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+    const base = carpetaBase();
+    const dir = base ? path.join(base, 'Reportes', mes) : app.getPath('downloads');
+    fs.mkdirSync(dir, { recursive: true });
+    const archivo = path.join(dir, limpio + '_' + d.toISOString().slice(0, 10) + '_' + hh + '.pdf');
+    await conReintento(() => fs.writeFileSync(archivo, pdf));
+    shell.openPath(archivo);
+    return { ok: true, ruta: archivo, donde: base ? 'Reportes › ' + mes + ' › ' + path.basename(archivo) : 'Descargas › ' + path.basename(archivo) };
+  } catch (err) {
+    registrarFalla('pdf', err);
+    return { ok: false, error: err.message || String(err) };
+  } finally {
+    try { if (w && !w.isDestroyed()) w.destroy(); } catch (_) {}
+    try { fs.rmSync(tmp, { force: true }); } catch (_) {}
+  }
+});
+
 // ---------------------------------------------------------------- ventana
 function crearVentana() {
   ventana = new BrowserWindow({
@@ -262,6 +338,39 @@ function crearVentana() {
   });
   ventana.maximize();
   ventana.once('ready-to-show', () => ventana.show());
+
+  // ---- 11 dic 2026: el programa ya no se "sale solo" ----
+  // 1) Si la página se cae (memoria, error grave), se vuelve a abrir sola; lo marcado está en el diario.
+  ventana.webContents.on('render-process-gone', (_e, d) => {
+    registrarFalla('pagina-caida', d && d.reason);
+    if (d && d.reason !== 'clean-exit' && ventana && !ventana.isDestroyed()) setTimeout(() => { try { ventana.reload(); } catch (_) {} }, 500);
+  });
+  // 2) Si se queda congelada más de 15 s, se anota y se recarga (el diario recupera las marcaciones).
+  let congelada = null;
+  ventana.on('unresponsive', () => {
+    registrarFalla('congelada', 'sin responder');
+    clearTimeout(congelada);
+    congelada = setTimeout(() => { try { ventana.webContents.forcefullyCrashRenderer(); ventana.reload(); } catch (_) {} }, 15000);
+  });
+  ventana.on('responsive', () => clearTimeout(congelada));
+  // 3) Un enlace o un archivo (PDF, descarga) ya no reemplaza al programa dentro de la ventana.
+  ventana.webContents.on('will-navigate', (ev, url) => {
+    const actual = ventana.webContents.getURL();
+    if (url.split('#')[0] === actual.split('#')[0]) return;
+    ev.preventDefault();
+    registrarFalla('navegacion-bloqueada', url.slice(0, 200));
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+  });
+  // 4) Al cerrar con la X: se guarda lo pendiente antes de cerrar (máx. 3 s de espera).
+  let cerrando = false;
+  ventana.on('close', ev => {
+    if (cerrando) return;
+    ev.preventDefault(); cerrando = true;
+    const fin = () => { try { ventana.destroy(); } catch (_) {} };
+    const t = setTimeout(fin, 3000);
+    ventana.webContents.executeJavaScript('(async()=>{try{if(typeof guardarTodoAhora==="function")guardarTodoAhora();if(typeof syncOneDriveNow==="function")await syncOneDriveNow(false);}catch(e){}return true})()')
+      .then(() => { clearTimeout(t); fin(); }, () => { clearTimeout(t); fin(); });
+  });
   ventana.loadFile(path.join(__dirname, 'app', 'index.html'));
 
   // Ventanas de reportes e impresión que abre el programa

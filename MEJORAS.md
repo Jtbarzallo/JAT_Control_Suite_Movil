@@ -472,3 +472,11 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   diario pequeño (jat_diario_<id>; en Venta jatv_diario_<id>); el guardado completo va diferido (1,5 s, máx. 6 s) y el
   respaldo total cada 60 s. Anti mala marcación: con pistola solo marca código exacto; un select() diferido borraba los primeros
   dígitos del siguiente código. Recupera marcaciones tras cierre inesperado. Revisión y Salida no tenían el fallo (sin cambios).
+- 2026-12-11: PC — **ya no se sale solo**: registro de fallas en Config/registro_fallas.txt; si la página se cae se vuelve a abrir
+  sola; si se congela 15 s se recarga; un enlace/PDF ya no reemplaza al programa; al cerrar con la X guarda lo pendiente.
+  OneDrive bloqueando archivos: lectura/escritura con reintentos y temporal único (antes fallaba guardar/abrir).
+- 2026-12-11: PC, Personal y Venta — **abrir guardados**: prueba .hat, .json y Backups/.bak y abre la copia con más avance; si el
+  programa ya tiene ese egreso más avanzado que el archivo, pregunta antes de pisarlo; recupera el diario al abrir.
+- 2026-12-11: PC, Personal y Venta — **PDF de revisión**: botón "📄 Descargar PDF" (en PC también "📄 PDF revisión" en la pantalla
+  de revisión) que guarda en REVISION DIGITAL › Reportes › <mes> y lo abre; faltantes ARRIBA con su N.º de línea exacto
+  (lineaEgreso guardado al leer el egreso), también en la hoja impresa "Según la impresora".

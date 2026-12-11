@@ -5,6 +5,9 @@
 (function () {
   if (!window.jatPC) return;
   window.__JAT_PC_APP = true;
+  // 11 dic 2026: errores de la página quedan en Config/registro_fallas.txt
+  window.addEventListener('error', e => { try { window.jatPC.registrarFalla('error', (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch (_) {} });
+  window.addEventListener('unhandledrejection', e => { try { window.jatPC.registrarFalla('promesa', e.reason && (e.reason.stack || e.reason.message) || e.reason); } catch (_) {} });
 
   const unir = (a, b) => (a ? a + '/' + b : b);
   const noExiste = (n) => new DOMException('No existe: ' + n, 'NotFoundError');
@@ -175,6 +178,7 @@
 
   async function guardarAntesDeActualizar() {
     try { if (typeof currentEgreso !== 'undefined' && currentEgreso && typeof autoGuardarEgreso === 'function') autoGuardarEgreso('antes de actualizar'); } catch (_) {}
+    try { if (typeof guardarTodoAhora === 'function') guardarTodoAhora(); } catch (_) {}
     try { if (typeof syncOneDriveNow === 'function') await syncOneDriveNow(false); } catch (_) {}
   }
 
