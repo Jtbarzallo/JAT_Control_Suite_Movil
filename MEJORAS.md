@@ -484,3 +484,8 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   en "Filtrar tabla" (0190485444474) que ocultaba el producto elegido (X2 PRO); al abrir, resaltar ↔ dibujar tabla se llamaban
   sin fin hasta reventar (≈5 s congelado y la revisión no se abría). Ahora quita también el texto del filtro y no entra dos
   veces. PC, Personal y Venta. Probado con el archivo real: abre en <1 s con 1060/1263.
+- 2026-12-11: pedido de Jorge ("usa demasiadas hojas", con su guía de remisión de OneView como modelo): **📄 Ahorro de papel**
+  (activado por defecto, se puede quitar en Extras). Fecha y hora en una sola columna "Marcado" (dd/mm hh:mm), estado corto
+  (✔ / FALTA), letra fina y filas juntas: el producto entra en una línea. Egreso 25047 (214 líneas): Según la impresora
+  4 → 3 hojas; A4 fijo 8 → 3 hojas (~73 líneas por hoja, OneView pone 66). La vista previa en "Según la impresora" ahora
+  dice cuántas hojas A4 salen y marca con línea roja dónde corta cada hoja. PC, Personal y Venta.

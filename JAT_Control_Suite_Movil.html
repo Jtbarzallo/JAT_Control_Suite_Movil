@@ -3362,7 +3362,7 @@
     // 8 dic 2026: la hoja por defecto es "Según la impresora" (se ajusta al papel y tamaño que elijas en la impresora).
     // "Por defecto" vuelve a eso. Las etiquetas térmicas usan plantillas que arma Jorge.
     const JAT_FI_KEY = 'jat_forma_impresion', JAT_REG_KEY = 'jat_registro_impresiones';
-    const JAT_FI_DEF = { ver: 3, tipo: 'lista', hoja: 'IMPRESORA', orient: 'v', letra: 'normal', productos: 'todos', firmas: true, codigoEgreso: false, ahorro: false, impresora: '',
+    const JAT_FI_DEF = { ver: 3, compacta: true, tipo: 'lista', hoja: 'IMPRESORA', orient: 'v', letra: 'normal', productos: 'todos', firmas: true, codigoEgreso: false, ahorro: false, impresora: '',
         plantilla: 'z5025', copias: 'producto', impPlant: {}, etqModo: 'productos', cajasOpc: { egreso: true, barras: true, fecha: true },
         cols: { cod: true, cant: true, est: true, fe: true, ho: true, obs: true } };
     const JAT_HOJAS = { IMPRESORA: [210, 297, '🖨️ Según la impresora'], A3: [297, 420, 'A3'], A4: [210, 297, 'A4'], CARTA: [215.9, 279.4, 'Carta'], OFICIO: [215.9, 330.2, 'Oficio'] };
@@ -3396,7 +3396,7 @@
         if (f.orient === 'h' || f.orient === 'v') r.orient = f.orient;
         if (JAT_LETRAS[f.letra]) r.letra = f.letra;
         if (['todos', 'verificados', 'pendientes'].includes(f.productos)) r.productos = f.productos;
-        ['codigoEgreso', 'ahorro'].forEach(k => { if (typeof f[k] === 'boolean') r[k] = f[k]; });
+        ['codigoEgreso', 'ahorro', 'compacta'].forEach(k => { if (typeof f[k] === 'boolean') r[k] = f[k]; });
         // Desde el 8 dic 2026 las firmas (Sacado por / Revisado por / Fecha) salen por defecto: una elección guardada antes pasa una vez a sí
         if (f.ver >= 3 && typeof f.firmas === 'boolean') r.firmas = f.firmas;
         if (typeof f.impresora === 'string') r.impresora = f.impresora.slice(0, 200);
@@ -3511,6 +3511,15 @@
         f = jatFormaLimpia(f);
         const D = jatDatosHojaEgreso(opts);
         let filas = D.filas, filtro = '';
+        // 11 dic 2026 (pedido de Jorge: "usa demasiadas hojas"): AHORRO DE PAPEL, como la guía de OneView.
+        // Fecha y hora en una sola columna corta, estado corto (✔ / FALTA), letra fina y filas juntas:
+        // el producto entra en una sola línea y caben muchas más líneas por hoja.
+        const COMP = f.tipo !== 'etiquetas' && f.compacta !== false;
+        let unirFecha = false;
+        if (COMP && f.cols.fe && f.cols.ho) { f.cols.fe = false; unirFecha = true; }
+        if (unirFecha) filas = filas.map(x => Object.assign({}, x, { hora: x.fecha ? (String(x.fecha).slice(0, 5) + ' ' + x.hora).trim() : '' }));
+        if (unirFecha) D.filas = D.filas.map(x => Object.assign({}, x, { hora: x.fecha ? (String(x.fecha).slice(0, 5) + ' ' + x.hora).trim() : '' }));
+        const EST_OK = COMP ? '✔' : 'VERIFICADO', EST_NO = COMP ? '<u>FALTA</u>' : '<u>PENDIENTE</u>';
         if (f.productos === 'verificados') { filas = filas.filter(x => x.ok); filtro = ' · SOLO VERIFICADOS (' + filas.length + ' de ' + D.filas.length + ')'; }
         else if (f.productos === 'pendientes') { filas = filas.filter(x => !x.ok); filtro = ' · SOLO PENDIENTES (' + filas.length + ' de ' + D.filas.length + ')'; }
         if (!filas.length) return null;
@@ -3519,6 +3528,7 @@
         const ancho = hor ? H[1] : H[0], alto = hor ? H[0] : H[1];
         const pagina = f.hoja === 'OFICIO' ? (ancho + 'mm ' + alto + 'mm') : ((f.hoja === 'CARTA' ? 'letter' : f.hoja) + (hor ? ' landscape' : ' portrait'));
         const L = JAT_LETRAS[f.letra], k = L[0] / 14, c = f.cols, A = jatAnchosCols(f), etq = f.tipo === 'etiquetas';
+        if (COMP) { A.cod = Math.min(A.cod, 9.5); A.est = 4.2; A.cant = Math.min(A.cant, 4.8); if (unirFecha) A.ho = 7.2; }
         // Si las columnas no dejan al menos 30 mm al producto, se angostan todas por igual para que nada se salga del papel
         if (!etq) {
             let em = A.n; ['cod', 'cant', 'est', 'fe', 'ho'].forEach(x => { if (c[x]) em += A[x]; });
@@ -3534,7 +3544,7 @@
                 (c.cod ? '<td class="c-cod">' + e(x.cod) + '</td>' : '') +
                 '<td class="c-desc">' + e(x.desc) + (c.obs && x.obs ? '<div class="obs">' + e(x.obs) + '</div>' : '') + '</td>' +
                 (c.cant ? '<td class="c-cant">' + e(x.cant) + '</td>' : '') +
-                (c.est ? '<td class="c-est">' + (x.ok ? 'VERIFICADO' : '<u>PENDIENTE</u>') + '</td>' : '') +
+                (c.est ? '<td class="c-est">' + (x.ok ? EST_OK : EST_NO) + '</td>' : '') +
                 (c.fe ? '<td class="c-fe">' + (x.fecha ? e(x.fecha) : '—') + '</td>' : '') +
                 (c.ho ? '<td class="c-ho">' + (x.hora ? e(x.hora) : '—') + '</td>' : '') + '</tr>').join('');
         } else {
@@ -3545,8 +3555,8 @@
                 (c.obs && x.obs ? '<div class="obs">' + e(x.obs) + '</div>' : '') + '</div>').join('');
         }
         const thead = '<thead><tr><th class="c-n">#</th>' + (c.cod ? '<th class="c-cod">Código</th>' : '') + '<th class="c-desc">Producto</th>' +
-            (c.cant ? '<th class="c-cant">Cant.</th>' : '') + (c.est ? '<th class="c-est">Verificado</th>' : '') +
-            (c.fe ? '<th class="c-fe">Fecha</th>' : '') + (c.ho ? '<th class="c-ho">Hora</th>' : '') + '</tr></thead>';
+            (c.cant ? '<th class="c-cant">Cant.</th>' : '') + (c.est ? '<th class="c-est">' + (COMP ? 'Estado' : 'Verificado') + '</th>' : '') +
+            (c.fe ? '<th class="c-fe">Fecha</th>' : '') + (c.ho ? '<th class="c-ho">' + (unirFecha ? 'Marcado' : 'Hora') + '</th>' : '') + '</tr></thead>';
         const cab = '<div class="cab"><div class="cab-t"><h1>' + e(D.nombre) + ruta + ' &nbsp;·&nbsp; ' + e(D.hoy) + '</h1><span class="badge">' + e(D.badge + filtro) + '</span></div>' +
             (codEg ? '<div class="cab-cod">' + jatSvgBarras(codEg, 11, 0.33) + '<div>' + e(codEg) + '</div></div>' : '') + '</div>';
         const firmas = '<div class="firmas"><div><div class="ln"></div>Sacado por</div><div><div class="ln"></div>Revisado por</div><div><div class="ln"></div>Fecha</div></div>';
@@ -3575,7 +3585,7 @@
             .cab-cod{flex:none;text-align:center;font:500 ${(9 * kk).toFixed(1)}px 'JATInter',Arial,sans-serif}
             table.tabla{width:100%;border-collapse:collapse}
             thead{display:table-header-group}
-            .tabla th,.tabla td{font-size:${F}px;line-height:1.2;color:#000;vertical-align:top;text-align:left;padding:1.5px 5px}
+            .tabla th,.tabla td{font-size:${F}px;line-height:${COMP ? 1.12 : 1.2};color:#000;vertical-align:top;text-align:left;padding:${COMP ? '0.6px 4px' : '1.5px 5px'}}
             .tabla th{font-weight:500;border-bottom:1px solid #000;white-space:nowrap}
             .tabla td{font-weight:400;border-bottom:0.5px solid #000}
             .tabla tr{break-inside:avoid;page-break-inside:avoid}
@@ -3636,13 +3646,13 @@
             .firmas>div{flex:1}
             .firmas .ln{border-bottom:${f.ahorro ? '1px' : '1.5px'} solid #000;height:14mm;margin-bottom:4px}
             @media screen{body{background:#c9ced6}.hoja{background:#fff;margin:10px auto;padding:0;outline:1px solid #888}}
-        </style></head><body>
+        </style>${COMP ? '<style>' + JAT_FUENTE + "body,.tabla th,.tabla td{font-family:'JATInter',Arial,Helvetica,sans-serif}.tabla td{font-weight:400!important;line-height:1.12;padding:1px 4px!important}.tabla th{font-weight:500!important;padding:2px 4px!important}.c-desc,.c-cant,.c-est{font-weight:400!important}.c-cod{font-family:'JATInter',Arial,sans-serif!important;font-weight:400!important;word-break:normal!important;white-space:nowrap}</style>" : ''}</head><body>
         ${etq ? '<div hidden id="jatItems">' + items + '</div>' : '<table hidden><tbody id="jatItems">' + items + '</tbody></table>'}
         <div id="jatHojas"></div>
         <script>
         (function () {
             var ETQ = ${etq ? 'true' : 'false'}, FIRMAS = ${f.firmas ? 'true' : 'false'};
-            var NORMAL = ${L[0]}, MIN = ${L[1]}, PASO = 0.25;
+            var NORMAL = ${COMP ? L[4] : L[0]}, MIN = ${COMP ? Math.max(6.5, L[4] - 1.5) : L[1]}, PASO = 0.25;
             var filas = [].slice.call(document.getElementById('jatItems').children), cont = document.getElementById('jatHojas');
             var THEAD = ${js(thead)}, CAB = ${js(cab)}, FIRMA = ${js(firmas)};
             function hoja(primera, vacia) {
@@ -4092,7 +4102,7 @@
                     JAT_COLS.map(c => op('col', c[0], c[0] === 'cod' && etq ? 'Código y barras' : c[1], f.cols[c[0]])).join('') + '</div></div>' +
                 '<div class="fi-g"><div class="fi-t">Extras</div><div class="fi-ops">' +
                     op('extra', 'firmas', '✍️ Firmas al final', f.firmas) + op('extra', 'codigoEgreso', '▥ Código de barras del egreso', f.codigoEgreso) +
-                    op('extra', 'ahorro', '💧 Ahorro de tinta', f.ahorro) + '</div></div>' +
+                    op('extra', 'ahorro', '💧 Ahorro de tinta', f.ahorro) + op('extra', 'compacta', '📄 Ahorro de papel (como la guía de OneView)', f.compacta !== false) + '</div></div>' +
                 imp +
                 '<div class="fi-res">' + jatTextoForma(f) + '<br>' + n + ' producto' + (n === 1 ? '' : 's') +
                     (f.impresora && jatHayImpresoraDirecta() ? '<br>Impresora: ' + e(f.impresora) : '') +
@@ -4216,6 +4226,26 @@
             tPrev = setTimeout(vistaPrevia, 200);
         }
 
+        // 11 dic 2026 (pedido de Jorge: "que se vea la impresión"): en "Según la impresora" la vista previa marca dónde
+        // corta cada hoja A4 con una línea roja y dice cuántas hojas salen, antes de imprimir.
+        function jatHojasEstimadas(d) {
+            try {
+                const doc = d.querySelector('.doc'); if (!doc) return 'se acomoda al papel de la impresora';
+                const mm = d.defaultView.devicePixelRatio ? 96 / 25.4 : 3.78;
+                const util = (297 - 16) * mm, altoTxt = doc.scrollHeight - 16 * mm;
+                const n = Math.max(1, Math.ceil(altoTxt / util));
+                doc.style.position = 'relative';
+                d.querySelectorAll('.jat-corte').forEach(x => x.remove());
+                for (let i = 1; i < n; i++) {
+                    const l = d.createElement('div'); l.className = 'jat-corte';
+                    l.style.cssText = 'position:absolute;left:0;right:0;top:' + (8 * mm + i * util) + 'px;border-top:2px dashed #d00;pointer-events:none';
+                    l.innerHTML = '<span style="position:absolute;right:4px;top:-16px;font:700 11px Arial;color:#d00;background:#fff;padding:0 4px">corte de hoja ' + i + ' → ' + (i + 1) + '</span>';
+                    doc.appendChild(l);
+                }
+                const filas = d.querySelectorAll('.tabla tbody tr').length;
+                return '≈ ' + n + (n === 1 ? ' hoja A4' : ' hojas A4') + ' · unas ' + Math.round(filas / n) + ' líneas por hoja';
+            } catch (_) { return 'se acomoda al papel de la impresora'; }
+        }
         function vistaPrevia() {
             const pv = box.querySelector('#fiPv'); if (!pv) return;
             const termica = f.tipo === 'termica' || vista === 'editor';
@@ -4244,7 +4274,7 @@
                     if (lab) lab.textContent = vista === 'editor' ? 'una etiqueta de muestra'
                         : termica && f.etqModo === 'cajas' ? nh + (nh == 1 ? ' caja' : ' cajas') + (np && np != nh ? ' · ' + np + (np == 1 ? ' etiqueta' : ' etiquetas') : '')
                         : termica ? (np && np != nh ? nh + ' sellos · ' + np + (np == 1 ? ' etiqueta' : ' etiquetas') : nh + (nh == 1 ? ' etiqueta' : ' etiquetas'))
-                        : fluida ? 'se acomoda al papel de la impresora' : nh + (nh == 1 ? ' hoja' : ' hojas');
+                        : fluida ? jatHojasEstimadas(d) : nh + (nh == 1 ? ' hoja' : ' hojas');
                 } catch (_) {}
             };
             const cont = document.createElement('div');
@@ -8204,44 +8234,62 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
     return lista.sort((a, b) => b.r.t - a.r.t);
   }
 
-  // ---------- Reporte para imprimir (HTML, hoja A4) ----------
-  function htmlReporte(e) {
-    const r = resumen(e), ahora = new Date();
-    const faltan = (e.productos || []).filter(p => getVerifiedQty(p) < getExpectedQty(p));
-    // 11 dic 2026 (pedido de Jorge): los productos que faltan van PRIMERO, arriba, con su N.º de línea exacto del egreso
-    const FALTAN_ARRIBA = (faltan.length ? '<h2>⚠ FALTAN ' + faltan.length + ' PRODUCTOS (revisar primero)</h2><table><tr><th>Línea</th><th>Código</th><th>Producto</th><th>Marcado / Pedido</th></tr>' +
-        faltan.map(p => '<tr class="no"><td><b>' + (p.lineaEgreso || ((e.productos || []).indexOf(p) + 1)) + '</b></td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(getVerifiedQty(p)) + ' / ' + qty(getExpectedQty(p)) + '</td></tr>').join('') + '</table>' : '<h2>Todos los productos están marcados</h2>');
-    const filasT = r.ev.map((x, k) => '<tr class="' + x.tipo + '"><td>' + (k + 1) + '</td><td>' + dia(x.fecha) + '</td><td><b>' + hora(x.fecha) + '</b></td><td>' +
-      (x.tipo === 'mar' ? '✔ Marcado' + (x.cant > 1 ? ' +' + qty(x.cant) : '') : x.tipo === 'des' ? '✖ Desmarcado ' + qty(x.cant) : '⚠ Repetido') +
-      '</td><td class="mono">' + esc(x.p.barcode || '') + '</td><td><b>' + esc(x.p.productName || '') + '</b></td></tr>').join('');
-    const filasP = (e.productos || []).map((p, i) => { const v = getVerifiedQty(p), ex = getExpectedQty(p);
-      const m = r.ev.filter(x => x.p === p && x.tipo !== 'rep');
-      return '<tr class="' + (v >= ex ? 'ok' : 'no') + '"><td>' + (p.lineaEgreso || (i + 1)) + '</td><td class="mono">' + esc(p.barcode || '') + '</td><td><b>' + esc(p.productName || '') + '</b></td><td>' + qty(v) + ' / ' + qty(ex) + '</td><td>' +
-        (v >= ex ? '✔ MARCADO' : v > 0 ? '◐ INCOMPLETO' : '✖ NO MARCADO') + '</td><td>' + m.map(x => (x.tipo === 'des' ? '✖ desmarcado ' : '✔ ') + fh(x.fecha)).join('<br>') + '</td></tr>'; }).join('');
-    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reporte de revisión ' + esc(nombreDe(e)) + '</title><style>' +
-      'body{font-family:Segoe UI,Arial,sans-serif;color:#000;margin:18px;font-size:12.5px}h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px;border-bottom:2px solid #000}' +
-      '.ult{border:2px solid #000;padding:10px 12px;font-size:14px;margin:10px 0;background:#fff7cc}.res{font-size:13px;line-height:1.6}' +
-      'table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:4px 6px;text-align:left;vertical-align:top}th{background:#ddd}' +
-      '.mono{font-family:Consolas,monospace}tr.no td{background:#ffe1e1}tr.des td{background:#ffe1e1}tr.rep td{background:#fff3cd}' +
-      '.pie{margin-top:14px;font-size:11px;border-top:1px solid #000;padding-top:6px}@page{size:A4 portrait;margin:10mm}</style></head><body>' +
-      '<h1>REPORTE DE REVISIÓN — ' + esc(nombreDe(e)) + '</h1>' + FALTAN_ARRIBA +
-      '<div class="res">' + (e.bodegaOrigen ? '<b>Origen:</b> ' + esc(e.bodegaOrigen) + ' &nbsp; ' : '') + (e.bodegaDestino ? '<b>Destino:</b> ' + esc(e.bodegaDestino) + '<br>' : '') +
-      '<b>Avance:</b> ' + qty(r.ver) + ' de ' + qty(r.tot) + ' unidades (' + r.pct + ' %) · <b>Códigos marcados:</b> ' + r.marcados + ' de ' + r.codigos + ' · <b>Faltan:</b> ' + r.faltan +
-      (r.pri ? '<br><b>Primer disparo:</b> ' + fh(r.pri.fecha) + ' · <b>Último disparo:</b> ' + fh(r.ult.fecha) : '') + '</div>' +
-      '<div class="ult">' + ultimoTexto(r) + '</div>' +
-
-      '<h2>Línea de tiempo (cada disparo en orden)</h2>' + (filasT ? '<table><tr><th>#</th><th>Fecha</th><th>Hora</th><th>Qué pasó</th><th>Código</th><th>Producto</th></tr>' + filasT + '</table>' : '<p>Sin disparos registrados.</p>') +
-      '<h2>Todos los productos</h2><table><tr><th>#</th><th>Código</th><th>Producto</th><th>Cant.</th><th>Estado</th><th>Fecha y hora marcado</th></tr>' + filasP + '</table>' +
-      // 8 dic 2026: firmas por defecto (pedido de Jorge)
-      '<div style="display:flex;gap:10mm;margin-top:16mm;text-align:center;font-weight:600;break-inside:avoid;page-break-inside:avoid">' +
-        ['Sacado por', 'Revisado por', 'Fecha'].map(t => '<div style="flex:1"><div style="border-bottom:1px solid #000;height:12mm;margin-bottom:4px"></div>' + t + '</div>').join('') + '</div>' +
+  // ---------- Reporte para imprimir (11 dic 2026: compacto, como la guía de remisión de OneView) ----------
+  // Pedido de Jorge: "utiliza demasiadas hojas" (un egreso de 214 líneas salía en 30 hojas). Ahora: letra fina del tamaño
+  // del celular, una línea por producto, sin bordes gruesos: unas 66 líneas por hoja A4. Arriba lo que FALTA con su N.º de
+  // línea exacto; la línea de tiempo (cada disparo) solo sale si se pide (pestaña "Línea de tiempo").
+  function htmlReporte(e, op) {
+    op = op || {};
+    const r = resumen(e), ahora = new Date(), ps = e.productos || [];
+    const lin = p => p.lineaEgreso || (ps.indexOf(p) + 1);
+    const faltan = ps.filter(p => getVerifiedQty(p) < getExpectedQty(p));
+    const fuente = (typeof JAT_FUENTE !== 'undefined') ? JAT_FUENTE : '';
+    const ultHora = p => { const m = r.ev.filter(x => x.p === p && x.tipo === 'mar'); return m.length ? fh(m[m.length - 1].fecha) : ''; };
+    const filaP = p => { const v = getVerifiedQty(p), ex = getExpectedQty(p);
+      return '<tr' + (v >= ex ? '' : ' class="no"') + '><td class="n">' + lin(p) + '</td><td class="k">' + esc(p.barcode || '') + '</td><td class="d">' + esc(p.productName || '') +
+        '</td><td class="c">' + qty(v) + ' / ' + qty(ex) + '</td><td class="s">' + (v >= ex ? '✔' : v > 0 ? '◐ FALTA ' + qty(ex - v) : '✖ FALTA') + '</td><td class="h">' + ultHora(p) + '</td></tr>'; };
+    const cab = '<tr><th class="n">Línea</th><th class="k">Código de barras</th><th class="d">Producto</th><th class="c">Marcado / Pedido</th><th class="s">Estado</th><th class="h">Último disparo</th></tr>';
+    const FALTAN_ARRIBA = faltan.length
+      ? '<div class="faltan"><b>⚠ FALTAN ' + faltan.length + ' DE ' + ps.length + ' LÍNEAS (revisar primero)</b><table><thead>' + cab + '</thead><tbody>' + faltan.map(filaP).join('') + '</tbody></table></div>'
+      : '<div class="faltan ok"><b>✔ Todas las líneas están marcadas</b></div>';
+    const tiempo = !op.conTiempo ? '' : '<h2>Línea de tiempo (cada disparo en orden)</h2>' + (r.ev.length ? '<table><thead><tr><th class="n">#</th><th class="h">Fecha y hora</th><th class="s">Qué pasó</th><th class="n">Línea</th><th class="k">Código</th><th class="d">Producto</th></tr></thead><tbody>' +
+      r.ev.map((x, k) => '<tr' + (x.tipo === 'mar' ? '' : ' class="no"') + '><td class="n">' + (k + 1) + '</td><td class="h">' + fh(x.fecha) + '</td><td class="s">' +
+        (x.tipo === 'mar' ? '✔ Marcado' + (x.cant > 1 ? ' +' + qty(x.cant) : '') : x.tipo === 'des' ? '✖ Desmarcado ' + qty(x.cant) : '⚠ Repetido') + '</td><td class="n">' + lin(x.p) + '</td><td class="k">' + esc(x.p.barcode || '') + '</td><td class="d">' + esc(x.p.productName || '') + '</td></tr>').join('') + '</tbody></table>' : '<p>Sin disparos registrados.</p>');
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Reporte de revisión ' + esc(nombreDe(e)) + '</title><style>' + fuente +
+      '@page{size:A4 portrait;margin:8mm}*{box-sizing:border-box}' +
+      'body{font-family:JATInter,Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:8.7px;line-height:1.2;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'h1{font-size:11px;font-weight:600;margin:0}h2{font-size:10px;font-weight:600;margin:3mm 0 1mm}' +
+      '.res{display:flex;flex-wrap:wrap;gap:2px 12px;margin:1mm 0 2mm;font-size:8.7px}.res b{font-weight:600}' +
+      'table{border-collapse:collapse;width:100%}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}' +
+      'th,td{text-align:left;vertical-align:top;padding:1.4px 4px;border-bottom:0.5px solid #bbb;font-weight:400}th{font-weight:600;border-bottom:1px solid #000;white-space:nowrap}' +
+      '.n,.c,.s,.h,.k{white-space:nowrap;width:1%}.n,.c{text-align:right}.d{word-break:break-word}tr.no td{background:#fdeaea}' +
+      '.faltan{border:1px solid #000;padding:1.5mm 2mm;margin-bottom:2mm}.faltan>b{display:block;margin-bottom:1mm;font-size:10px}.faltan.ok{border-color:#888}' +
+      '.firmas{display:flex;gap:10mm;margin-top:12mm;text-align:center;font-weight:600;break-inside:avoid;page-break-inside:avoid}.firmas>div{flex:1}.firmas .ln{border-bottom:1px solid #000;height:10mm;margin-bottom:3px}' +
+      '.pie{margin-top:3mm;font-size:7.5px;color:#333}' +
+      '</style></head><body>' +
+      '<h1>REPORTE DE REVISIÓN — ' + esc(nombreDe(e)) + '</h1>' +
+      '<div class="res">' + (e.bodegaOrigen || e.bodegaDestino ? '<span><b>Ruta:</b> ' + esc(e.bodegaOrigen || '—') + ' → ' + esc(e.bodegaDestino || '—') + '</span>' : '') +
+      '<span><b>Avance:</b> ' + qty(r.ver) + ' de ' + qty(r.tot) + ' unidades (' + r.pct + ' %)</span><span><b>Líneas completas:</b> ' + r.marcados + ' de ' + r.codigos + '</span>' +
+      (r.pri ? '<span><b>Primer disparo:</b> ' + fh(r.pri.fecha) + '</span><span><b>Último:</b> ' + fh(r.ult.fecha) + ' — ' + esc(r.ult.p.productName || r.ult.p.barcode || '') + '</span>' : '') + '</div>' +
+      FALTAN_ARRIBA +
+      '<h2>Todas las líneas del egreso (' + ps.length + ')</h2><table><thead>' + cab + '</thead><tbody>' + ps.map(filaP).join('') + '</tbody></table>' +
+      tiempo +
+      '<div class="firmas">' + ['Sacado por', 'Revisado por', 'Fecha'].map(t => '<div><div class="ln"></div>' + t + '</div>').join('') + '</div>' +
       '<div class="pie">JAT Control Suite — Reporte de revisión impreso el ' + fh(ahora) + '</div></body></html>';
   }
-  function imprimirHTML(html) {
+  // 11 dic 2026 (pedido de Jorge: "permite que se vea la impresión"): primero se VE la hoja, con botones Imprimir y Cerrar.
+  function imprimirHTML(html, titulo) {
     const w = window.open('', '_blank');
     if (!w) { aviso('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.', 'warning'); return; }
-    w.document.write(html); w.document.close();
-    setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 450);
+    const barra = '<style>@media screen{body{background:#c9ced6;padding:56px 10px 10px}.jat-hoja{background:#fff;width:210mm;min-height:297mm;margin:0 auto 10px;padding:8mm;box-shadow:0 2px 10px #0004}' +
+      '#jatPrevBar{position:fixed;top:0;left:0;right:0;display:flex;gap:10px;align-items:center;padding:8px 14px;background:#0b223d;color:#fff;font:600 15px Arial;z-index:9}' +
+      '#jatPrevBar button{font:700 15px Arial;padding:8px 18px;border-radius:10px;border:0;cursor:pointer}#jatPrevBar .imp{background:#c9a227;color:#0b1b2e}}@media print{#jatPrevBar{display:none}.jat-hoja{padding:0}}</style>' +
+      '<div id="jatPrevBar"><span>Vista previa · <span id="jatPrevHojas"></span></span><span style="flex:1"></span><button class="imp" onclick="window.print()">🖨️ Imprimir</button><button onclick="window.close()">Cerrar</button></div>';
+    const doc = String(html).replace(/<body([^>]*)>/i, '<body$1>' + barra + '<div class="jat-hoja">').replace(/<\/body>/i, '</div></body>');
+    w.document.write(doc); w.document.close();
+    // Hojas aproximadas: alto del contenido / alto útil de una hoja A4 (281 mm)
+    setTimeout(() => { try { const h = w.document.querySelector('.jat-hoja'); const mm = h.scrollHeight / (w.devicePixelRatio ? 96 / 25.4 : 3.78);
+      const n = Math.max(1, Math.ceil((mm - 16) / 281)); w.document.getElementById('jatPrevHojas').textContent = 'unas ' + n + (n === 1 ? ' hoja A4' : ' hojas A4'); w.focus(); } catch (_) {} }, 300);
   }
   async function guardarEnCarpeta(e) {
     try {
@@ -8272,8 +8320,8 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
     aviso('En la ventana de impresión elige "Guardar como PDF"', 'info');
     return false;
   }
-  async function imprimirEgreso(e) {
-    imprimirHTML(htmlReporte(e));
+  async function imprimirEgreso(e, op) {
+    imprimirHTML(htmlReporte(e, op));
     try { window.jatRegistrarImpresion && window.jatRegistrarImpresion({ egreso: e && e.nombre, egresoId: e && e.id, forma: 'Reporte de revisión (Revisiones)', productos: '', impresora: 'ventana de impresión', estado: 'enviado' }); } catch (_) {}
     if (await guardarEnCarpeta(e)) aviso('🖨️ Reporte también guardado en la carpeta de trabajo › Imprimir', 'success');
   }
@@ -8326,7 +8374,7 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
       if (x) {
         const ev = x.r.ev.slice().reverse();
         cuerpo += '<div class="jrev-ult">' + ultimoTexto(x.r) + '<br>Avance: ' + x.r.pct + ' % · ' + x.r.marcados + ' de ' + x.r.codigos + ' códigos' + (x.r.pri ? ' · Empezó: ' + fh(x.r.pri.fecha) : '') + '</div>' +
-          '<div class="row" style="margin-bottom:10px"><button type="button" class="oro" data-a="imp" data-k="' + lista.indexOf(x) + '">🖨️ Imprimir este reporte</button></div>' +
+          '<div class="row" style="margin-bottom:10px"><button type="button" class="oro" data-a="impt" data-k="' + lista.indexOf(x) + '">🖨️ Imprimir con línea de tiempo</button></div>' +
           (ev.length ? '<table class="jrev-t"><tr><th>Fecha</th><th>Hora</th><th>Qué pasó</th><th>Producto</th></tr>' + ev.map(y =>
             '<tr><td>' + dia(y.fecha) + '</td><td><b>' + hora(y.fecha) + '</b></td><td class="' + (y.tipo === 'mar' ? 'jrev-ok' : y.tipo === 'des' ? 'jrev-no' : 'jrev-av') + '">' +
             (y.tipo === 'mar' ? '✔ Marcado' + (y.cant > 1 ? ' +' + qty(y.cant) : '') : y.tipo === 'des' ? '✖ Desmarcado' : '⚠ Repetido') + (TIPOS[y.origen] && y.tipo === 'mar' ? '<br><small>' + TIPOS[y.origen] + '</small>' : '') + '</td><td><b>' +
@@ -8359,7 +8407,7 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
     if (inp) { inp.oninput = () => { filtro = inp.value; const pos = inp.selectionStart; clearTimeout(inp._t); inp._t = setTimeout(() => { pintar(); const n = document.querySelector('#jrevModal [data-f]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} } }, 250); }; }
     const sel = m.querySelector('[data-s]'); if (sel) sel.onchange = () => { elegido = lista[+sel.value]; pintar(); };
     m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const x = lista[+b.dataset.k]; if (!x) return;
-      if (b.dataset.a === 'imp') imprimirEgreso(x.e); else if (b.dataset.a === 'pdf') descargarPDF(x.e); else if (b.dataset.a === 'tl') { elegido = x; pestana = 'tiempo'; filtro = ''; pintar(); } else abrirEnPrograma(x); });
+      if (b.dataset.a === 'imp') imprimirEgreso(x.e); else if (b.dataset.a === 'impt') imprimirEgreso(x.e, { conTiempo: true }); else if (b.dataset.a === 'pdf') descargarPDF(x.e); else if (b.dataset.a === 'tl') { elegido = x; pestana = 'tiempo'; filtro = ''; pintar(); } else abrirEnPrograma(x); });
   }
 
   window.JATRevisiones = { abrir, imprimirActual: () => { if (typeof currentEgreso !== 'undefined' && currentEgreso) { const e = Object.assign({}, currentEgreso, { productos: (typeof currentProductos !== 'undefined' && currentProductos.length) ? currentProductos : currentEgreso.productos }); imprimirEgreso(e); } else aviso('Abre un egreso primero', 'warning'); }, htmlReporte, resumen };
