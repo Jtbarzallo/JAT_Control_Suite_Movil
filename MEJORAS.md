@@ -467,3 +467,8 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-12-08: pedido de Jorge: las **firmas (Sacado por / Revisado por / Fecha) salen por defecto** al final de la
   impresión de la revisión (las elecciones guardadas antes pasan una vez a "con firmas"; se pueden quitar en Extras),
   y también al final del reporte de revisión.
+- 2026-12-11: **escáner instantáneo y guardado al instante** en PC, Personal (Móvil/APK) y Venta. Antes buscaba y guardaba todo
+  en CADA letra de la pistola (PC 1,25 s → 0,11 s; Personal 0,70 s → 0,23 s por lectura). Cada marcación va al instante a un
+  diario pequeño (jat_diario_<id>; en Venta jatv_diario_<id>); el guardado completo va diferido (1,5 s, máx. 6 s) y el
+  respaldo total cada 60 s. Anti mala marcación: con pistola solo marca código exacto; un select() diferido borraba los primeros
+  dígitos del siguiente código. Recupera marcaciones tras cierre inesperado. Revisión y Salida no tenían el fallo (sin cambios).

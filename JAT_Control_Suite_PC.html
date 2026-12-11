@@ -1173,7 +1173,11 @@
                 archivos.push([`Backups/${base}.bak`, JSON.stringify({fechaBackup:new Date().toISOString(), checksum:seguro.checksum, egreso:egresoActual}, null, 2), 'application/json']);
                 archivos.push([`Reportes/${base}.csv`, crearCSVTexto(egresoActual), 'text/csv;charset=utf-8;']);
             }
-            archivos.push(['Config/HAT_EGRESOS_RESPALDO.json', JSON.stringify(respaldo, null, 2), 'application/json']);
+            // Respaldo de TODOS los egresos: cada 60 s o al guardar a mano (no en cada lectura)
+            if (mostrarMensaje || !egresoActual || Date.now() - (window.__jatUltimoRespaldoTotal || 0) > 60000) {
+                window.__jatUltimoRespaldoTotal = Date.now();
+                archivos.push(['Config/HAT_EGRESOS_RESPALDO.json', JSON.stringify(respaldo), 'application/json']);
+            }
 
             if (isAndroidBridge()) {
                 setSaveStatus('guardando...', 'info');
@@ -1238,13 +1242,20 @@
     function guardarEgresosStorage() {
         try {
             localStorage.setItem('oneliv_egresos', JSON.stringify(egresosGuardados));
-            localStorage.setItem('hat_last_local_snapshot', JSON.stringify({ fecha:new Date().toISOString(), egresos:egresosGuardados }));
+            // Copia duplicada de todo: cada 60 s, no en cada lectura (era lo que frenaba el escáner)
+            if (Date.now() - (window.__jatUltimoSnapshot || 0) > 60000) {
+                window.__jatUltimoSnapshot = Date.now();
+                try { localStorage.setItem('hat_last_local_snapshot', JSON.stringify({ fecha:new Date().toISOString(), egresos:egresosGuardados })); } catch (_) {}
+            }
             marcarCambioPendiente('storage_local');
             syncOneDriveAuto();
+            return true;
         } catch(e) {
             persistLastError = 'No se pudo guardar localmente: ' + e.message;
             setSaveStatus('error local', 'error');
             showAlert('⚠️ No se pudo guardar localmente (almacenamiento lleno)', 'warning');
+            syncOneDriveAuto(); // el archivo en la carpeta igual se guarda
+            return false;
         }
     }
 
@@ -1318,8 +1329,74 @@
         return Number.isInteger(n) ? String(n) : String(n).replace('.', ',');
     }
 
-    // ---- AUTO-GUARDAR ----
+    // ---- AUTO-GUARDAR (11 dic 2026: rápido + pesado diferido) ----
+    // Cada marcación se guarda AL INSTANTE en un "diario" pequeño (solo el egreso abierto, sin tocar los demás).
+    // El guardado completo (todos los egresos + archivos en REVISION DIGITAL) se hace después, sin frenar el escáner.
+    const DIARIO_PREFIJO = 'jat_diario_';
+    let guardadoPesadoTimer = null, guardadoPesadoDesde = 0, guardadoPesadoMotivo = 'avance';
+    function guardarDiarioRapido(motivo) {
+        if (!currentEgreso) return;
+        try {
+            localStorage.setItem(DIARIO_PREFIJO + currentEgreso.id, JSON.stringify({
+                id: currentEgreso.id, ts: new Date().toISOString(), motivo,
+                p: currentProductos.map(pr => [pr.barcode, getVerifiedQty(pr), pr.historialMovimientos || []])
+            }));
+        } catch (e) { console.warn('Diario rápido no guardado:', e); }
+    }
+    function aplicarDiarioSiHay(egreso, productos) {
+        // Recupera marcaciones que no llegaron al guardado completo (cierre inesperado)
+        try {
+            const raw = localStorage.getItem(DIARIO_PREFIJO + egreso.id);
+            if (!raw) return 0;
+            const d = JSON.parse(raw);
+            if (!d || !Array.isArray(d.p) || d.p.length !== productos.length) return 0;
+            if (egreso.ultimoGuardado && d.ts <= egreso.ultimoGuardado) return 0;
+            let n = 0;
+            d.p.forEach(([cod, ver, hist], i) => {
+                const pr = productos[i];
+                if (!pr || String(pr.barcode) !== String(cod)) return;
+                if (ver > getVerifiedQty(pr) && ver <= getExpectedQty(pr)) {
+                    setVerifiedQty(pr, ver);
+                    if (Array.isArray(hist)) pr.historialMovimientos = hist;
+                    n++;
+                }
+            });
+            if (n === 0) localStorage.removeItem(DIARIO_PREFIJO + egreso.id); // nada pendiente: se limpia
+            return n;
+        } catch (e) { console.warn('Diario no aplicado:', e); return 0; }
+    }
+    function programarGuardadoPesado(motivo) {
+        guardadoPesadoMotivo = motivo || guardadoPesadoMotivo;
+        const egresoProgramado = currentEgreso;
+        const ahora = Date.now();
+        if (!guardadoPesadoTimer) guardadoPesadoDesde = ahora;
+        clearTimeout(guardadoPesadoTimer);
+        // 1,5 s después de la última lectura, pero nunca más de 6 s sin guardar todo
+        const espera = Math.max(0, Math.min(1500, 6000 - (ahora - guardadoPesadoDesde)));
+        guardadoPesadoTimer = setTimeout(() => {
+            guardadoPesadoTimer = null;
+            if (!currentEgreso || !egresoProgramado || currentEgreso.id !== egresoProgramado.id) return; // cambió de egreso: su diario queda y se recupera al abrirlo
+            const correr = () => { try { autoGuardarEgresoPesado(guardadoPesadoMotivo); } catch (e) { console.warn('Guardado completo falló:', e); } };
+            if (window.requestIdleCallback) requestIdleCallback(correr, { timeout: 1000 }); else correr();
+        }, espera);
+    }
+    function guardarTodoAhora() {
+        // Al cerrar, salir o cambiar de egreso: lo pendiente se guarda ya
+        if (!guardadoPesadoTimer) return;
+        clearTimeout(guardadoPesadoTimer); guardadoPesadoTimer = null;
+        try { autoGuardarEgresoPesado(guardadoPesadoMotivo); } catch (e) { console.warn(e); }
+    }
+    window.addEventListener('beforeunload', guardarTodoAhora);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) guardarTodoAhora(); });
+
     function autoGuardarEgreso(motivo = 'avance') {
+        if (!currentEgreso) return;
+        guardarDiarioRapido(motivo);
+        marcarCambioPendiente(motivo);
+        programarGuardadoPesado(motivo);
+    }
+
+    function autoGuardarEgresoPesado(motivo = 'avance') {
         if (!currentEgreso) return;
         registrarCambioUI(motivo);
         prepararEgresoParaGuardar();
@@ -1350,8 +1427,7 @@
         if (idx !== -1) egresosGuardados[idx] = JSON.parse(JSON.stringify(currentEgreso));
         else egresosGuardados.push(JSON.parse(JSON.stringify(currentEgreso)));
         guardarBackupLocalEgreso(JSON.parse(JSON.stringify(currentEgreso)));
-        guardarEgresosStorage();
-        syncOneDriveAuto();
+        if (guardarEgresosStorage()) { try { localStorage.removeItem(DIARIO_PREFIJO + currentEgreso.id); } catch (_) {} }
     }
 
     // ---- HISTORIAL ----
@@ -1485,6 +1561,7 @@
         };
         if (existenteIdx !== -1) egresosGuardados[existenteIdx] = egreso;
         else egresosGuardados.push(egreso);
+        guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
         currentEgreso = egreso;
         filasSeleccionadas.clear();
         if (anterior) {
@@ -1875,6 +1952,7 @@
         else egresosGuardados.push(nuevoEgreso);
         guardarEgresosStorage();
         // FIX CRÍTICO: mantener currentEgreso apuntando al guardado para que auto-save funcione
+        guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
         currentEgreso = nuevoEgreso;
         setArchivoGuardado('Egresos/' + safeFileName(nombre) + '.hat');
         registrarCambioUI('Guardar como');
@@ -1928,9 +2006,13 @@
     function cargarEgresoParaVerificar(id) {
         const egreso = egresosGuardados.find(e => e.id === id);
         if (!egreso) { showAlert('Egreso no encontrado', 'error'); return; }
+        guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
         currentEgreso = egreso;
         // FIX: copia profunda independiente para no mutar el array guardado antes de auto-save
         currentProductos = JSON.parse(JSON.stringify(egreso.productos)).map(normalizarProducto);
+        // 11 dic 2026: si el programa se cerró antes del guardado completo, se recuperan las marcaciones del diario
+        const recuperadas = aplicarDiarioSiHay(egreso, currentProductos);
+        if (recuperadas > 0) setTimeout(() => { showAlert('🔁 Se recuperaron ' + recuperadas + ' marcaciones que no alcanzaron a guardarse', 'success'); autoGuardarEgreso('recuperado_diario'); }, 600);
         filasSeleccionadas.clear();
         historialAcciones = Array.isArray(egreso.uiState?.historialAcciones) ? egreso.uiState.historialAcciones : [];
         document.getElementById('deshacerBtn').disabled = historialAcciones.length === 0;
@@ -2028,6 +2110,7 @@
             const idx = egresosGuardados.findIndex(e => e.id === egreso.id);
             if (idx !== -1) egresosGuardados[idx] = egreso; else egresosGuardados.push(egreso);
             guardarEgresosStorage();
+            guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
             currentEgreso = egreso;
             currentProductos = JSON.parse(JSON.stringify(egreso.productos || [])).map(normalizarProducto);
             filasSeleccionadas.clear();
@@ -2383,9 +2466,11 @@
     function enfocarBuscador(selectText = true) {
         const input = document.getElementById('scannerInput');
         if (!input) return;
+        const programado = Date.now();
         setTimeout(() => {
             input.focus({ preventScroll: true });
-            if (selectText && input.value) input.select();
+            // 11 dic: si la pistola ya empezó a escribir el siguiente código, NO seleccionar (borraría los primeros dígitos)
+            if (selectText && input.value && !((window.__jatTeclaScanner || 0) >= programado)) input.select();
         }, 40);
     }
 
@@ -2667,7 +2752,7 @@
             renderVerificadorTabla();
             setTimeout(() => resaltarFilaVerificador(index, false), 50);
         }
-        if (guardarEstado) autoGuardarEgreso();
+        if (guardarEstado && currentEgreso) programarGuardadoPesado('seleccion'); // elegir no cambia datos: sin guardado inmediato
     }
 
 
@@ -2683,7 +2768,7 @@
             if (active && active !== document.body && ['textarea','input'].includes(tag) && active.id !== 'scannerInput') return;
             input.focus({ preventScroll: true });
             input.classList.add('lock-focus');
-            if (seleccionar) input.select();
+            if (seleccionar && !((window.__jatTeclaScanner || 0) > Date.now() - delay - 5)) input.select();
             setTimeout(() => input.classList.remove('lock-focus'), 250);
         }, delay);
     }
@@ -4206,6 +4291,29 @@
                     return;
                 }
                 lastScanMemory = { code: codeNow, time: now };
+                // 11 dic 2026: anti mala marcación. Se busca de nuevo con el código COMPLETO antes de marcar.
+                if (window.__jatCancelarBusquedaScanner) window.__jatCancelarBusquedaScanner();
+                if (codeNow && codeNow !== lastSearchTerm) {
+                    scanCommitInProgress = true;
+                    try { buscarProductoEnVerificador(codeNow); } finally { scanCommitInProgress = false; }
+                    const exacto = currentProductos.some(p => mismoCodigo(p.barcode, codeNow));
+                    // Pistola + código que no está exacto en el egreso: NO se marca nada (evita marcar otro parecido)
+                    if (!exacto && window.__jatEsLecturaPistola && window.__jatEsLecturaPistola()) {
+                        limpiarBusquedaMultiple();
+                        showAlert('❌ El código ' + codeNow + ' no está en este egreso. No se marcó nada.', 'error');
+                        mostrarUltimoEscaneo(-1, 'error', '❌ CÓDIGO NO ESTÁ EN EL EGRESO');
+                        hablarHat('Código incorrecto. Verifique.', 'error', {force:true, interrupt:true});
+                        scanInput.select();
+                        return;
+                    }
+                    // Si el código no es exacto y coincide con varios, NO se marca: se muestran para elegir con flechas
+                    if (!exacto && currentMultipleResults.length > 1) {
+                        showAlert('⚠️ El código coincide con ' + currentMultipleResults.length + ' productos. Elige con las flechas y presiona ENTER.', 'warning');
+                        hablarHat('Varios productos. Elija con las flechas.', 'warn', {force:true, interrupt:true});
+                        return;
+                    }
+                    if (currentSelectedIndex < 0) return; // no encontrado: ya se avisó
+                }
                 scanCommitInProgress = true;
                 try { await marcarActualComoVerificado(); } finally { setTimeout(() => { scanCommitInProgress = false; }, 80); }
             }
@@ -4333,6 +4441,7 @@
             showAlert('Archivo no válido: no contiene un egreso con productos', 'error');
             return false;
         }
+        guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
         currentEgreso = egreso;
         currentProductos = JSON.parse(JSON.stringify(egreso.productos || [])).map(normalizarProducto);
         metadataEgresoActual = {
@@ -4576,6 +4685,7 @@
             document.getElementById('imprimirActualBtn').style.display = 'none';
             document.getElementById('pdfStatus').innerText = 'Sin PDF cargado';
             currentProductos = [];
+            guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
             currentEgreso = null;
             actualizarSidebarEgresoActivo();
         });
@@ -4823,10 +4933,30 @@
         toggleAccionesMenu(false);
     });
 
+    // 11 dic 2026: la pistola escribe letra por letra; antes se buscaba y guardaba en CADA letra (3-4 s por lectura).
+    // Ahora se busca 120 ms después de la última letra; ENTER resuelve al instante con el código completo.
+    let busquedaScannerTimer = null;
+    // Lectura de pistola: letras muy seguidas (menos de 35 ms entre cada una). Con pistola solo se marca el código EXACTO.
+    window.__jatTiemposTeclas = [];
+    onSafe('scannerInput', 'keydown', (e) => {
+        if (e.key.length !== 1) return;
+        const ahora = Date.now(), inp = e.target;
+        const reemplaza = !inp.value || (inp.selectionStart === 0 && inp.selectionEnd === inp.value.length);
+        if (reemplaza || ahora - (window.__jatTeclaScanner || 0) > 300) window.__jatTiemposTeclas = [];
+        window.__jatTiemposTeclas.push(ahora);
+        window.__jatTeclaScanner = ahora;
+    });
+    window.__jatEsLecturaPistola = () => {
+        const t = window.__jatTiemposTeclas || [];
+        if (t.length < 6) return false;
+        return (t[t.length - 1] - t[0]) / (t.length - 1) < 35;
+    };
+    window.__jatCancelarBusquedaScanner = () => { clearTimeout(busquedaScannerTimer); busquedaScannerTimer = null; };
     onSafe('scannerInput', 'input', (e) => {
+        clearTimeout(busquedaScannerTimer);
         const val = e.target.value.trim();
-        if (!val) limpiarBusquedaMultiple();
-        else buscarProductoEnVerificador(val);
+        if (!val) { limpiarBusquedaMultiple(); return; }
+        busquedaScannerTimer = setTimeout(() => { busquedaScannerTimer = null; buscarProductoEnVerificador(e.target.value.trim()); }, 120);
     });
     onSafe('scannerInput', 'blur', () => enfocarBuscadorSeguro(250, false));
 
