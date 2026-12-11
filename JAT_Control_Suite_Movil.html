@@ -3020,11 +3020,17 @@
             }
         });
         // Si está filtrado y no aparece, cambiar temporalmente a Todos para evitar selección invisible.
-        if (!found && currentProductos[index]) {
-            filtroChipActivo = 'todos'; catFiltroActivo = 'todas';
-            document.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.dataset.filter === 'todos'));
-            renderVerificadorTabla();
-            setTimeout(() => resaltarFilaVerificador(index, false), 50);
+        // 11 dic 2026: al abrir un egreso guardado con un texto en "Filtrar tabla" que ocultaba el producto elegido,
+        // esto se llamaba a sí mismo sin fin (pantalla congelada, botones muertos). Ahora quita también el texto
+        // del filtro y nunca entra dos veces seguidas.
+        if (!found && currentProductos[index] && !window.__jatResaltando) {
+            window.__jatResaltando = true;
+            try {
+                filtroChipActivo = 'todos'; catFiltroActivo = 'todas';
+                document.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.dataset.filter === 'todos'));
+                const ft = document.getElementById('filtroTablaVerif'); if (ft && ft.value) ft.value = '';
+                renderVerificadorTabla();
+            } finally { window.__jatResaltando = false; } // la tabla ya vuelve a marcar la fila al dibujarse
         }
         if (guardarEstado && currentEgreso) programarGuardadoPesado('seleccion'); // 11 dic: elegir no cambia datos
     }

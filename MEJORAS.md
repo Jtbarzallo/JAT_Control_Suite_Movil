@@ -480,3 +480,7 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - 2026-12-11: PC, Personal y Venta — **PDF de revisión**: botón "📄 Descargar PDF" (en PC también "📄 PDF revisión" en la pantalla
   de revisión) que guarda en REVISION DIGITAL › Reportes › <mes> y lo abre; faltantes ARRIBA con su N.º de línea exacto
   (lineaEgreso guardado al leer el egreso), también en la hoja impresa "Según la impresora".
+- 2026-12-11: **arreglo: abrir un egreso congelaba la pantalla** (caso EGR-…25047 RICAURTE A CCI QUITO). El egreso guardó un texto
+  en "Filtrar tabla" (0190485444474) que ocultaba el producto elegido (X2 PRO); al abrir, resaltar ↔ dibujar tabla se llamaban
+  sin fin hasta reventar (≈5 s congelado y la revisión no se abría). Ahora quita también el texto del filtro y no entra dos
+  veces. PC, Personal y Venta. Probado con el archivo real: abre en <1 s con 1060/1263.
