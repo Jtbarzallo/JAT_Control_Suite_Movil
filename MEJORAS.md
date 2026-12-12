@@ -353,6 +353,27 @@ Ya pasadas: categorías grandes de bodega en Salida (11 nov 2026). En el verific
 marcado en cada producto contado y buscar escribiendo con lista para elegir con el dedo
 (bloque `jat-verif-extras`, el mismo de PC).
 
+## Series de productos al revisar (PENDIENTE, pedido de Jorge 12 dic 2026)
+- [ ] **Sacar las series mientras se revisa el egreso.** Al disparar al producto se marca la línea como hoy; el otro
+      código de la misma etiqueta que no es producto se guarda como **serie** de esa línea (con la pistola NETUM:
+      producto y luego serie). Ejemplos: TP-Link (etiqueta con código, S/N y a veces MAC) y teclados Yamaha
+      (serie = 4 letras + 5 números, ej. JYMO01234; en la caja: modelo, serie y UPC).
+- [ ] Pide tantas series como cantidad tenga la línea ("3 de 5"); avisa si una serie se repite o es de otra caja.
+- [ ] Si la serie no tiene código de barras, leerla con OCR (Tesseract, ya está en la app) y que Jorge la confirme.
+- [ ] **Vincular con la base de series de Yamaha** que tiene Jorge: al escanear, buscar la serie y anotar en qué
+      egreso salió, a qué local fue, fecha y hora. Avisar si la serie no está en la base, si ya salió en otro egreso
+      o si es de otro modelo. Falta saber el formato de esa base (Excel, CSV o reporte de OneView).
+- [ ] Las series salen en el reporte de revisión (pantalla, impresión y PDF).
+- [ ] Respaldo (regla 3): cada registro de serie también en archivo en OneDrive › REVISION DIGITAL.
+- [ ] Por definir: ¿serie solo para marcas elegidas (TP-Link, Yamaha) o para todos los productos?
+- [ ] Probar antes con 2 o 3 cajas reales de TP-Link y Yamaha para ver cómo vienen las etiquetas.
+- [ ] Regla 1: también en la versión de venta.
+
+## OneView dentro de la APK: no deja iniciar sesión (reportado 12 dic 2026)
+- [ ] Jorge pone usuario y clave en la ventana OneView de la APK y no le deja entrar. Revisar: si en Chrome sí entra,
+      si OneView redirige a otro sitio http que no sea `lavictoria.ec` (la app lo bloquea en `xml/red.xml`) y qué
+      mensaje sale en pantalla.
+
 ## Historial de esta lista
 
 - 2026-11-09: creada. Se agregaron los filtros y el gatillo en Sacar, la lista con filtros
@@ -494,6 +515,8 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   teléfono (zoom automático; con papel igual o más grande no cambia) y el teléfono **ya no fuerza A3**: el papel lo elige
   Jorge en la impresora. Probado con la revisión real de 150 productos en A3/A4/Oficio sobre papel A4, Carta y Legal:
   todas las columnas completas, mismo número de hojas. Venta y PC imprimen desde el navegador: sin cambios.
+- 2026-12-12: pedido de Jorge (pendiente): **series al revisar** (TP-Link, teclados Yamaha) y vínculo con su base de
+  series de Yamaha (egreso y local de cada serie). Reportó que la ventana OneView de la APK no le deja iniciar sesión.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
