@@ -14,8 +14,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -38,7 +40,12 @@ class OneViewActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var titulo: TextView
     private lateinit var carga: ProgressBar
-    private val prefs by lazy { getSharedPreferences("oneview", MODE_PRIVATE) }
+
+    // Inicio de sesión (12 dic 2026): usuario/clave que Jorge acaba de escribir, esperando a ver si entró
+    private var capturado: Clave.Datos? = null
+    private var autoIntentado = false
+    private var avisoClaveMala = false
+    private var irAEgresos = true // al abrir la ventana, la primera página de OneView ya dentro lleva a Egresos
 
     private val azul = Color.parseColor("#0A1F44")
     private val oro = Color.parseColor("#C9A227")
@@ -84,14 +91,17 @@ class OneViewActivity : Activity() {
         titulo.typeface = Typeface.DEFAULT_BOLD
         titulo.maxLines = 1
         titulo.setPadding(dp(10), 0, dp(10), 0)
-        val inicio = boton("Inicio", azul, Color.WHITE, 16f, oro)
-        inicio.setOnClickListener { web.loadUrl(OneView.INICIO) }
+        val egresos = boton("Egresos", azul, Color.WHITE, 16f, oro)
+        egresos.setOnClickListener { web.loadUrl(OneView.EGRESOS) }
+        val mas = boton("Más", azul, Color.WHITE, 16f, oro)
+        mas.setOnClickListener { opciones() }
         val recargar = boton("⟳", azul, Color.WHITE, 20f, oro)
         recargar.setOnClickListener { web.reload() }
         barra.addView(volver, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)))
         barra.addView(titulo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        barra.addView(inicio, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)).apply { marginEnd = dp(6) })
-        barra.addView(recargar, LinearLayout.LayoutParams(dp(56), dp(52)))
+        barra.addView(egresos, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)).apply { marginEnd = dp(6) })
+        barra.addView(recargar, LinearLayout.LayoutParams(dp(56), dp(52)).apply { marginEnd = dp(6) })
+        barra.addView(mas, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)))
         raiz.addView(barra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         carga = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
@@ -116,6 +126,10 @@ class OneViewActivity : Activity() {
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.cacheMode = WebSettings.LOAD_DEFAULT
+        // OneView se abre como en Chrome (sin la marca "wv" de las apps), que es donde sí deja entrar
+        s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+        s.saveFormData = false
+        web.addJavascriptInterface(PuenteClave(), "JATClave")
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
         cookies.setAcceptThirdPartyCookies(web, true)
@@ -132,8 +146,19 @@ class OneViewActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 carga.visibility = View.GONE
-                if (url != null && url.startsWith("http")) prefs.edit().putString("ultima", url).apply()
                 titulo.text = view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
+                if (esOneView(url)) {
+                    revisarLogin(true)
+                    // por si la pantalla de clave está en un marco que carga después
+                    web.postDelayed({ if (esOneView(web.url)) revisarLogin(false) }, 1200)
+                }
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame != true) return
+                carga.visibility = View.GONE
+                aviso("No se pudo abrir OneView.\n\n" + (error?.description ?: "Error desconocido") +
+                    "\n\nRevisa el internet y toca ⟳. Si sigue igual, envíale a Claude este mensaje.")
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -176,7 +201,83 @@ class OneViewActivity : Activity() {
         raiz.addView(pie, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         setContentView(raiz)
-        web.loadUrl(prefs.getString("ultima", null) ?: OneView.INICIO)
+        // Siempre desde el inicio: un enlace viejo de OneView trae datos de una sesión vencida y no deja entrar
+        getSharedPreferences("oneview", MODE_PRIVATE).edit().remove("ultima").apply()
+        web.loadUrl(OneView.INICIO)
+    }
+
+    private fun esOneView(url: String?): Boolean =
+        try { Uri.parse(url ?: "").host?.let { it == "lavictoria.ec" || it.endsWith(".lavictoria.ec") } == true } catch (e: Exception) { false }
+
+    /** Llena y entra solo con la clave guardada; si ya entró, ofrece guardar la clave y va a Egresos. */
+    private fun revisarLogin(primeraVez: Boolean) {
+        val guardado = Clave.leer(this)
+        val auto = guardado != null && !autoIntentado
+        web.evaluateJavascript(OneViewLogin.script(guardado, auto)) { crudo ->
+            val r = crudo?.trim('"') ?: ""
+            when (r) {
+                "auto" -> { autoIntentado = true; irAEgresos = true }
+                "login", "lleno" -> {
+                    irAEgresos = true
+                    if (primeraVez && autoIntentado && guardado != null && !avisoClaveMala) {
+                        avisoClaveMala = true
+                        aviso("OneView no aceptó el usuario o la clave guardados.\n\nEscríbelos de nuevo y toca Ingresar: la app te preguntará si guarda los nuevos.")
+                    }
+                }
+                "sin-login" -> if (primeraVez) yaEntro()
+            }
+        }
+    }
+
+    private fun yaEntro() {
+        val nuevo = capturado
+        capturado = null
+        autoIntentado = false // entró: si la sesión vence, la próxima vez vuelve a entrar solo
+        if (nuevo != null && nuevo != Clave.leer(this)) preguntarGuardar(nuevo)
+        if (irAEgresos) {
+            irAEgresos = false
+            web.loadUrl(OneView.EGRESOS)
+        }
+    }
+
+    private fun preguntarGuardar(d: Clave.Datos) {
+        val t = TextView(this)
+        t.text = "¿Guardar tu usuario y clave de OneView en este teléfono?\n\nUsuario: ${d.usuario}\n\n" +
+            "Así entras solo la próxima vez. Se guardan cifrados y solo en este teléfono."
+        t.setTextColor(Color.BLACK)
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        t.typeface = Typeface.DEFAULT_BOLD
+        t.setPadding(dp(22), dp(18), dp(22), dp(6))
+        AlertDialog.Builder(this).setView(t)
+            .setPositiveButton("GUARDAR") { _, _ ->
+                if (!Clave.guardar(this, d)) aviso("No se pudo guardar la clave en este teléfono.")
+            }
+            .setNegativeButton("Ahora no", null)
+            .show()
+    }
+
+    private fun opciones() {
+        val usuario = Clave.leer(this)?.usuario
+        val items = mutableListOf("Inicio de OneView")
+        if (usuario != null) items.add("Borrar usuario y clave guardados ($usuario)")
+        AlertDialog.Builder(this).setTitle("OneView")
+            .setItems(items.toTypedArray()) { _, i ->
+                if (i == 0) web.loadUrl(OneView.INICIO)
+                else AlertDialog.Builder(this).setMessage("¿Borrar el usuario y la clave guardados de OneView?")
+                    .setPositiveButton("BORRAR") { _, _ -> Clave.borrar(this); aviso("Listo. La próxima vez tendrás que escribirlos.") }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+            .setNegativeButton("Cerrar", null).show()
+    }
+
+    /** Lo llama la pantalla de OneView cuando Jorge toca Ingresar. Solo se acepta desde OneView. */
+    private inner class PuenteClave {
+        @JavascriptInterface
+        fun capturar(usuario: String?, clave: String?) {
+            runOnUiThread {
+                if (esOneView(web.url) && !clave.isNullOrEmpty()) capturado = Clave.Datos(usuario ?: "", clave)
+            }
+        }
     }
 
     private fun lector(): String = try {

@@ -11,6 +11,8 @@ import android.util.Base64
  */
 object OneView {
     const val INICIO = "http://oneview.lavictoria.ec:8080/OneView/"
+    /** Lista de egresos de transferencia (la dirección que usa Jorge, sin el dato de sesión "cbck"). */
+    const val EGRESOS = "http://oneview.lavictoria.ec:8080/OneView/Inventario/ListaEgresosTransferencia.do?sp=lpage98&orig=I559F6G"
 
     @Volatile
     private var pendiente: String? = null

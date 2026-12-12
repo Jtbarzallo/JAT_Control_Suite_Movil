@@ -369,10 +369,19 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
 - [ ] Probar antes con 2 o 3 cajas reales de TP-Link y Yamaha para ver cómo vienen las etiquetas.
 - [ ] Regla 1: también en la versión de venta.
 
-## OneView dentro de la APK: no deja iniciar sesión (reportado 12 dic 2026)
-- [ ] Jorge pone usuario y clave en la ventana OneView de la APK y no le deja entrar. Revisar: si en Chrome sí entra,
-      si OneView redirige a otro sitio http que no sea `lavictoria.ec` (la app lo bloquea en `xml/red.xml`) y qué
-      mensaje sale en pantalla.
+## OneView dentro de la APK: inicio de sesión (12 dic 2026)
+Jorge ponía usuario y clave en la ventana OneView de la APK y no lo dejaba entrar; en Chrome sí entra (mismo sitio,
+`oneview.lavictoria.ec:8080`).
+- [ ] La ventana OneView **abre siempre en el Inicio** de OneView (antes reabría la última dirección, que trae datos de
+      una sesión vencida, `cbck=wrReq…`), y se presenta **como Chrome** (sin la marca "wv" de las apps).
+- [ ] Si una página no carga, **muestra el error** en grande (antes se quedaba en blanco).
+- [ ] **Guarda usuario y clave** (pedido de Jorge): al entrar bien por primera vez pregunta "¿Guardar…?"; desde ahí los
+      escribe y toca Ingresar solo. Si OneView no los acepta, avisa y pregunta de nuevo con los nuevos. Cifrados con el
+      Android Keystore (`Clave.kt`), solo en el teléfono. **Excepción a la regla 3:** la clave NO va a OneDrive ni a
+      respaldos (si se reinstala la app, se escribe una vez de nuevo). Se borran en **Más › Borrar usuario y clave**.
+- [ ] **Va directo a la lista de egresos** (`ListaEgresosTransferencia.do?sp=lpage98&orig=I559F6G`) al entrar, y
+      botón **Egresos** arriba. "Inicio de OneView" quedó en **Más**.
+- [ ] Prueba del lector de la pantalla de clave: `node android/pruebas/oneview_login.test.js` (con jsdom), 13 casos.
 
 ## Historial de esta lista
 
@@ -517,6 +526,10 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   todas las columnas completas, mismo número de hojas. Venta y PC imprimen desde el navegador: sin cambios.
 - 2026-12-12: pedido de Jorge (pendiente): **series al revisar** (TP-Link, teclados Yamaha) y vínculo con su base de
   series de Yamaha (egreso y local de cada serie). Reportó que la ventana OneView de la APK no le deja iniciar sesión.
+- 2026-12-12: **APK — OneView**: abre siempre en el Inicio (ya no en un enlace de sesión vencida), se presenta como Chrome,
+  muestra el error si no carga, **guarda usuario y clave cifrados** y entra solo, y **va directo a la lista de egresos**
+  (botón Egresos; Inicio pasó a Más). Lector de la pantalla de clave probado con 13 casos (formulario, sin formulario,
+  dentro de marco, clave con símbolos, no pisa lo escrito). Venta y PC no tienen esta ventana: sin cambios.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
