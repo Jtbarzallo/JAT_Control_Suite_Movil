@@ -459,8 +459,8 @@ class MainActivity : Activity() {
         lanzarImpresion(Archivos.AdaptadorPdf(archivo, nombre), nombre)
     }
 
-    /** Imprime una página HTML (el reporte) en la hoja elegida (por defecto A3 vertical). */
-    fun imprimirHtml(html: String, titulo: String, hoja: String = "A3 v") {
+    /** Imprime una página HTML (el reporte). Por defecto no fuerza tamaño: el papel lo elige la impresora (12 dic 2026: A3 fijo salía cortado en la Epson L1250). */
+    fun imprimirHtml(html: String, titulo: String, hoja: String = "IMPRESORA v") {
         runOnUiThread {
             val w = WebView(this)
             impresion = w

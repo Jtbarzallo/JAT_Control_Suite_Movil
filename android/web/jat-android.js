@@ -129,6 +129,27 @@
       location: { href: '' }, document: { write: function () {}, writeln: function () {}, open: function () {}, close: function () {} } };
     return w;
   }
+  /* 12 dic 2026 (pedido de Jorge): la revisión salía CORTADA en la Epson L1250 porque la app forzaba hoja A3
+     y esa impresora no imprime A3. Ahora la hoja fija (A3, A4, Carta, Oficio) se ACHICA SOLA al papel que se elija
+     en la ventana de impresión del teléfono: se quita el tamaño fijo de @page y, según el ancho y alto del papel,
+     se aplica un zoom para que cada hoja entre completa. Si el papel es igual o más grande, queda igual (zoom 1). */
+  var MEDIDAS_HOJA = { A3: [297, 420], A4: [210, 297], CARTA: [215.9, 279.4], OFICIO: [215.9, 330.2] };
+  function ajustarAlPapel(h, hoja, orient) {
+    var d = MEDIDAS_HOJA[hoja];
+    if (!d) return h;
+    var W = (orient === 'h' ? d[1] : d[0]) - 14, H = (orient === 'h' ? d[0] : d[1]) - 14.5;
+    h = h.replace(/@page\s*\{\s*size\s*:[^;}]*;?/i, '@page{');
+    var css = '';
+    for (var i = 98; i >= 20; i -= 2) {
+      var z = (i / 100).toFixed(2), lim = (i + 2) / 100;
+      // el ancho/alto que mide la impresión es el del papel entero; los 14 mm son los márgenes (7 mm por lado)
+      css += '@media print and (max-width:' + (W * lim + 14).toFixed(1) + 'mm){html{zoom:' + z + '}}' +
+             '@media print and (max-height:' + (H * lim + 14.5).toFixed(1) + 'mm){html{zoom:' + z + '}}';
+    }
+    var estilo = '<style id="jat-ajuste-papel">' + css + '</style>';
+    return /<\/head>/i.test(h) ? h.replace(/<\/head>/i, estilo + '</head>') : estilo + h;
+  }
+  window.__jatAjustarAlPapel = ajustarAlPapel;
   function ventanaImpresion() {
     var partes = [];
     var w = ventanaVacia();
@@ -140,8 +161,11 @@
       // Forma de impresión (8 dic 2026): la hoja elegida (A3, A4, Carta, Oficio; vertical u horizontal)
       var hj = /<meta name="jat-hoja" content="([A-Z0-9]+) ([vh])"/.exec(h);
       try {
-        if (hj && typeof N.imprimirHtmlHoja === 'function') N.imprimirHtmlHoja(h, m ? m[1] : 'Reporte', hj[1] + ' ' + hj[2]);
-        else N.imprimirHtml(h, m ? m[1] : 'Reporte');
+        var tit = m ? m[1] : 'Reporte';
+        if (typeof N.imprimirHtmlHoja !== 'function') { N.imprimirHtml(h, tit); return; }
+        // Hoja fija: se achica al papel elegido y el teléfono NO fuerza el tamaño (lo elige Jorge en la impresora)
+        if (hj && MEDIDAS_HOJA[hj[1]]) N.imprimirHtmlHoja(ajustarAlPapel(h, hj[1], hj[2]), tit, 'IMPRESORA v');
+        else N.imprimirHtmlHoja(h, tit, hj ? hj[1] + ' ' + hj[2] : 'IMPRESORA v');
       } catch (_) {}
     };
     return w;
@@ -161,7 +185,11 @@
     return ventanaVacia();
   };
   window.print = function () {
-    try { N.imprimirHtml('<!DOCTYPE html>' + document.documentElement.outerHTML, document.title || 'JAT Control Suite'); } catch (_) {}
+    var h = '<!DOCTYPE html>' + document.documentElement.outerHTML, tit = document.title || 'JAT Control Suite';
+    try {
+      if (typeof N.imprimirHtmlHoja === 'function') N.imprimirHtmlHoja(h, tit, 'IMPRESORA v'); // sin forzar A3 (12 dic 2026)
+      else N.imprimirHtml(h, tit);
+    } catch (_) {}
   };
 
   /* ---------- Compartir (WhatsApp, Drive, OneDrive, correo) ---------- */

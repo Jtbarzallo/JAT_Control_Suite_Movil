@@ -489,6 +489,11 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   (✔ / FALTA), letra fina y filas juntas: el producto entra en una línea. Egreso 25047 (214 líneas): Según la impresora
   4 → 3 hojas; A4 fijo 8 → 3 hojas (~73 líneas por hoja, OneView pone 66). La vista previa en "Según la impresora" ahora
   dice cuántas hojas A4 salen y marca con línea roja dónde corta cada hoja. PC, Personal y Venta.
+- 2026-12-12: **APK — la revisión salía CORTADA** en la Epson L1250 (la app forzaba hoja A3 y esa impresora no imprime A3).
+  Ahora, en la APK, la hoja fija (A3, A4, Carta, Oficio) **se achica sola al papel elegido** en la ventana de impresión del
+  teléfono (zoom automático; con papel igual o más grande no cambia) y el teléfono **ya no fuerza A3**: el papel lo elige
+  Jorge en la impresora. Probado con la revisión real de 150 productos en A3/A4/Oficio sobre papel A4, Carta y Legal:
+  todas las columnas completas, mismo número de hojas. Venta y PC imprimen desde el navegador: sin cambios.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
