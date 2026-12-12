@@ -489,3 +489,10 @@ marcado en cada producto contado y buscar escribiendo con lista para elegir con 
   (✔ / FALTA), letra fina y filas juntas: el producto entra en una línea. Egreso 25047 (214 líneas): Según la impresora
   4 → 3 hojas; A4 fijo 8 → 3 hojas (~73 líneas por hoja, OneView pone 66). La vista previa en "Según la impresora" ahora
   dice cuántas hojas A4 salen y marca con línea roja dónde corta cada hoja. PC, Personal y Venta.
+
+## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
+- [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
+  54 skills, 99 comandos y reglas solo de common, Kotlin, Java, web, TypeScript y Python.
+- `.claude/` no toca la app: no entra en el instalador de PC, la APK ni dispara compilaciones.
+- [ ] Probarlo en los próximos cambios; si funciona bien, pasarlo a los demás repos de Jorge.
+- Para quitarlo: borrar la carpeta `.claude/`.
