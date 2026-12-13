@@ -84,8 +84,56 @@ object OneViewLoteJS {
       return res({r:'ok', filas: filas, todas: todas, firma: primera, pagina: activa, hayMas: hayMas});
     }
   }
-  return res({r:'sin-lista'});
+  var busqueda = false;
+  for (var z = 0; z < todos.length; z++) if (/fecha[^\n]{0,40}desde/i.test((todos[z].body && todos[z].body.textContent) || '')) busqueda = true;
+  return res({r:'sin-lista', busqueda: busqueda});
 })(FILTRO)
+"""
+
+    /**
+     * Pone las fechas de la Búsqueda de OneView (13 dic 2026: al abrir la lista, OneView pone solo el día de hoy y
+     * la lista puede salir vacía), vacía la casilla "Buscar" si se pide y toca el botón Buscar.
+     * Devuelve {r:"ok"} (tocó Buscar), {r:"ya"} (ya estaba así) o {r:"no"} (no está el formulario); firma = primer
+     * egreso que se veía antes, para esperar a que cambie la lista.
+     */
+    const val FILTRAR = """
+(function(desde, hasta, limpiar){
+  function docs(w, l){ try { l.push(w.document); } catch(e) { return l; } for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], l); return l; }
+  var todos = docs(window, []);
+  for (var d = 0; d < todos.length; d++) {
+    var doc = todos[d], rotulo = '', campos = {};
+    var nodos = doc.querySelectorAll('label, input');
+    for (var n = 0; n < nodos.length; n++) {
+      var e = nodos[n];
+      if (e.tagName === 'LABEL') { rotulo = String(e.textContent || '').replace(/\s+/g, ' ').trim(); continue; }
+      var tipo = (e.getAttribute('type') || 'text').toLowerCase();
+      if (!/^(text|search)$/.test(tipo)) continue;
+      if (/desde/i.test(rotulo) && !campos.desde) campos.desde = e;
+      else if (/hasta/i.test(rotulo) && !campos.hasta) campos.hasta = e;
+      else if (/^buscar$/i.test(rotulo) && !campos.buscar) campos.buscar = e;
+    }
+    if (!campos.desde || !campos.hasta) continue;
+    var m = String(doc.body.textContent || '').match(/EGR-\d{3}-\d{3}-\d{3}-\d+/);
+    var firma = m ? m[0] : '';
+    var cambia = campos.desde.value !== desde || campos.hasta.value !== hasta || (limpiar && campos.buscar && campos.buscar.value);
+    if (!cambia) return JSON.stringify({r:'ya', firma: firma});
+    var poner = function(c, v){
+      c.value = v;
+      try { if (window.jQuery) window.jQuery(c).val(v); } catch(x) {}
+      ['input', 'change'].forEach(function(t){ c.dispatchEvent(new Event(t, {bubbles: true})); });
+    };
+    poner(campos.desde, desde); poner(campos.hasta, hasta);
+    if (limpiar && campos.buscar) poner(campos.buscar, '');
+    var bs = doc.querySelectorAll('button, input[type=submit], input[type=button], a');
+    for (var b = 0; b < bs.length; b++) {
+      if (/^buscar$/i.test(String(bs[b].textContent || bs[b].value || '').replace(/\s+/g, ' ').trim())) { bs[b].click(); return JSON.stringify({r:'ok', firma: firma}); }
+    }
+    var f = campos.desde.form;
+    if (f) { if (f.requestSubmit) f.requestSubmit(); else f.submit(); return JSON.stringify({r:'ok', firma: firma}); }
+    return JSON.stringify({r:'no'});
+  }
+  return JSON.stringify({r:'no'});
+})(DESDE, HASTA, LIMPIAR)
 """
 
     /** Toca "siguiente" en la lista. */
@@ -145,6 +193,8 @@ object OneViewLoteJS {
 })()
 """
 
+    fun filtrar(desde: String, hasta: String, limpiar: Boolean) = FILTRAR.replace("(DESDE, HASTA, LIMPIAR)",
+        "(" + JSONObject.quote(desde) + ", " + JSONObject.quote(hasta) + ", " + limpiar + ")")
     fun listar(filtro: JSONObject) = LISTAR.replace("(FILTRO)", "(" + filtro.toString() + ")")
     fun abrir(sec: String) = ABRIR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
 }
@@ -158,6 +208,7 @@ class LoteOneView(
     private val alReentrar: () -> Unit,
     private val progreso: (String) -> Unit,
     private val fin: (Resultado) -> Unit,
+    private val filtrarFechas: Boolean = true, // poner los últimos DIAS_ATRAS días en la Búsqueda de OneView
 ) {
     class Leido(val fila: JSONObject, val datos: JSONObject?, val error: String?)
     class Resultado(val leidos: List<Leido>, val hallado: Boolean, val error: String?, val detenido: Boolean)
@@ -171,8 +222,31 @@ class LoteOneView(
     private var firmaPagina = ""
     private var ultimaFirma = ""
     private var listosPagina = 0
+    private var filtradoEn = 0L
 
-    fun empezar() = leerPagina(esperaCambio = false, hasta = ahora() + ESPERA_LISTA)
+    fun empezar() {
+        if (filtrarFechas) ponerFechas(ahora() + ESPERA_LISTA)
+        else leerPagina(esperaCambio = false, hasta = ahora() + ESPERA_LISTA)
+    }
+
+    /** Pone "desde hace DIAS_ATRAS días hasta hoy" y vacía "Buscar"; luego lee la lista ya filtrada. */
+    private fun ponerFechas(hasta: Long) {
+        val f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val hoy = java.time.LocalDate.now()
+        progreso("Buscando egresos de los últimos $DIAS_ATRAS días…")
+        js(OneViewLoteJS.filtrar(hoy.minusDays(DIAS_ATRAS).format(f), hoy.format(f), filtro.has("evento") || filtro.has("secs") || filtro.has("numero"))) { texto ->
+            val r = try { JSONObject(texto) } catch (e: Exception) { JSONObject() }
+            when {
+                r.optString("r") == "ok" -> {
+                    filtradoEn = ahora()
+                    luego(1500) { leerPagina(false, ahora() + ESPERA_LISTA, distintaDe = r.optString("firma"), cambioHasta = ahora() + ESPERA_PAGINA) }
+                }
+                r.optString("r") == "ya" -> { filtradoEn = ahora(); leerPagina(false, ahora() + ESPERA_LISTA) }
+                ahora() < hasta -> luego(PASO) { ponerFechas(hasta) } // la página aún carga, o pide la clave
+                else -> leerPagina(false, ahora() + ESPERA_LISTA)
+            }
+        }
+    }
 
     fun detener() {
         detenido = true
@@ -192,7 +266,7 @@ class LoteOneView(
         fin(Resultado(leidos.values.toList(), hallado, error, detenido))
     }
 
-    private fun leerPagina(esperaCambio: Boolean, hasta: Long) {
+    private fun leerPagina(esperaCambio: Boolean, hasta: Long, distintaDe: String = "", cambioHasta: Long = 0L) {
         js(OneViewLoteJS.listar(filtro)) { texto ->
             val r = try { JSONObject(texto) } catch (e: Exception) { JSONObject() }
             when (r.optString("r")) {
@@ -200,6 +274,11 @@ class LoteOneView(
                     hallado = true
                     if (esperaCambio && r.optString("firma") == firmaPagina) {
                         if (ahora() < hasta) luego(PASO) { leerPagina(true, hasta) } else terminar(null)
+                        return@js
+                    }
+                    // tras tocar Buscar: esperar la lista nueva (si no cambia en un rato, se usa la que hay)
+                    if (distintaDe.isNotEmpty() && r.optString("firma") == distintaDe && ahora() < cambioHasta) {
+                        luego(PASO) { leerPagina(false, hasta, distintaDe, cambioHasta) }
                         return@js
                     }
                     paginas++
@@ -216,10 +295,15 @@ class LoteOneView(
                     paginas = 0
                     progreso("La sesión de OneView venció. Entrando de nuevo…")
                     alReentrar()
-                    luego(3000) { leerPagina(false, ahora() + ESPERA_LISTA + 15000) }
+                    // al entrar de nuevo OneView vuelve a poner solo el día de hoy: se ponen otra vez las fechas
+                    luego(3000) { if (filtrarFechas) ponerFechas(ahora() + ESPERA_LISTA + 15000) else leerPagina(false, ahora() + ESPERA_LISTA + 15000) }
                 }
-                else -> if (ahora() < hasta) luego(PASO) { leerPagina(esperaCambio, hasta) }
-                    else terminar(if (hallado) null else "No encontré la lista de egresos de OneView.")
+                else -> when {
+                    // búsqueda hecha y la lista no aparece: no hay egresos en esas fechas
+                    r.optBoolean("busqueda") && filtradoEn > 0 && ahora() - filtradoEn > ESPERA_VACIA -> { hallado = true; terminar(null) }
+                    ahora() < hasta -> luego(PASO) { leerPagina(esperaCambio, hasta, distintaDe, cambioHasta) }
+                    else -> terminar(if (hallado) null else "No encontré la lista de egresos de OneView.")
+                }
             }
         }
     }
@@ -309,5 +393,7 @@ class LoteOneView(
         const val ESPERA_DETALLE = 15000L
         const val ESPERA_IGUAL = 4000L
         const val MIN_PAGINAS = 2
+        const val DIAS_ATRAS = 15L
+        const val ESPERA_VACIA = 8000L
     }
 }

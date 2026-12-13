@@ -548,9 +548,9 @@ class OneViewActivity : Activity() {
                     r.hallado && !segunda -> web.evaluateJavascript(OneViewBuscar.script(n, "casilla")) { crudo ->
                         val t = try { JSONObject(JSONArray("[$crudo]").getString(0)).optString("r") } catch (e: Exception) { "" }
                         if (t == "buscando") web.postDelayed({ buscarEnLista(v, n, segunda = true) }, 2500)
-                        else noEncontrado("No encontré el egreso $n en las 3 primeras páginas de OneView.\n\nRevisa el número.")
+                        else noEncontrado("No encontré el egreso $n en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.\n\nRevisa el número.")
                     }
-                    r.hallado -> noEncontrado("No encontré el egreso $n en OneView.\n\nRevisa el número.")
+                    r.hallado -> noEncontrado("No encontré el egreso $n en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.\n\nRevisa el número.")
                     r.error?.contains("sesión") == true -> noEncontrado(r.error ?: "")
                     else -> { // otra pantalla: buscador general de antes
                         faseBusqueda = ""
@@ -558,7 +558,7 @@ class OneViewActivity : Activity() {
                         pasoBusqueda(v)
                     }
                 }
-            })
+            }, filtrarFechas = !segunda) // la 2.ª vuelta no borra el número escrito en "Buscar"
         lote?.empezar()
     }
 
@@ -648,7 +648,7 @@ class OneViewActivity : Activity() {
                     alTerminar != null -> alTerminar(r)
                     r.leidos.isNotEmpty() -> resumenLote(r)
                     r.error != null -> aviso(r.error)
-                    !r.detenido -> aviso("No hay egresos que digan LISTO en la lista de OneView.")
+                    !r.detenido -> aviso("No hay egresos que digan LISTO en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.")
                 }
             })
         loteEsperaLista = true

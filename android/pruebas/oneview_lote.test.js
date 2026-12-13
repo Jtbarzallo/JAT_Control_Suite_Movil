@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 const kt = fs.readFileSync(path.join(__dirname, '../app/src/main/java/ec/jat/controlsuite/OneViewLote.kt'), 'utf8');
 const lector = fs.readFileSync(path.join(__dirname, '../../oneview/jat-oneview.js'), 'utf8');
 const js = n => kt.split('const val ' + n + ' = """')[1].split('"""')[0];
-const LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), ABRIR = js('ABRIR'), CERRAR = js('CERRAR');
+const FILTRAR = js('FILTRAR'), LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), ABRIR = js('ABRIR'), CERRAR = js('CERRAR');
 let fallas = 0, dom0;
 function ok(c, m) { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallas++; }
 
@@ -131,6 +131,24 @@ dom = new JSDOM('<form><input name=u><input type=password></form>', { runScripts
 ok(listar(dom.window, { evento: 'LISTO' }).r === 'login', 'detecta la pantalla de clave');
 dom = new JSDOM('<p>Bienvenido</p>', { runScripts: 'dangerously' });
 ok(listar(dom.window, { evento: 'LISTO' }).r === 'sin-lista', 'en Bienvenido dice que no hay lista');
+
+// ---- Búsqueda de OneView (captura del 13 dic: al abrir la lista pone solo el día de hoy y sale vacía)
+const BUSQUEDA = `<div>Búsqueda</div><form onsubmit="return false">
+  <label>Fecha de comprobante desde</label><input name=fd value="13/12/2026"><button type=button>📅</button>
+  <label>Fecha de comprobante hasta</label><input name=fh value="13/12/2026"><button type=button>📅</button>
+  <label>Buscar</label><input name=q value="8327">
+  <button type=button onclick="var v=function(n){return document.querySelector('[name='+n+']').value};toques.push('buscar:'+v('fd')+'-'+v('fh')+'-['+v('q')+']')">Buscar</button>
+  <button type=button onclick="toques.push('limpiar')">Limpiar</button></form><button>Inactivo</button><div>Egresos por transferencia</div>`;
+w = new JSDOM(BUSQUEDA, { runScripts: 'dangerously' }).window; w.toques = [];
+const filtrar = (w, a, b, l) => JSON.parse(w.eval(FILTRAR.replace('(DESDE, HASTA, LIMPIAR)', '(' + JSON.stringify(a) + ',' + JSON.stringify(b) + ',' + l + ')')));
+r = listar(w, { evento: 'LISTO' });
+ok(r.r === 'sin-lista' && r.busqueda === true, 'lista vacía de hoy: sabe que hay formulario de Búsqueda');
+r = filtrar(w, '28/11/2026', '13/12/2026', true);
+ok(r.r === 'ok' && w.toques.join() === 'buscar:28/11/2026-13/12/2026-[]', 'pone los últimos 15 días, vacía "Buscar" y toca Buscar (no Limpiar)');
+ok(filtrar(w, '28/11/2026', '13/12/2026', true).r === 'ya', 'si ya está así, no vuelve a buscar');
+w.eval("document.querySelector('[name=q]').value='8327'");
+ok(filtrar(w, '28/11/2026', '13/12/2026', false).r === 'ya', 'buscar por número (2.ª vuelta): no borra el número escrito');
+ok(filtrar(pagina(EGRESOS), '28/11/2026', '13/12/2026', true).r === 'no', 'sin formulario de Búsqueda: no toca nada');
 
 // ---- el lector de siempre sigue igual
 dom = new JSDOM(`<p>EGR-001-002-003-000001234</p><table><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr>

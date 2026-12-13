@@ -438,6 +438,11 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
         los que fallaron, desde la página 1, y junta el resultado).
       - **Todas** las ventanas de OneView en blanco con letra oscura y botones grandes azul marino.
       - El paquete siempre empieza en la página 1 y arranca cuando la lista terminó de cargar.
+- [ ] **Fechas de la Búsqueda (13 dic, captura de Jorge "No encontré la lista"):** al abrir la lista desde cero, OneView
+      pone "Fecha de comprobante desde/hasta" = hoy y la lista sale vacía (domingo). Ahora el paquete y la búsqueda por
+      número ponen **los últimos 15 días** (`LoteOneView.DIAS_ATRAS`), vacían "Buscar" y tocan **Buscar** (nunca
+      Limpiar) antes de leer; también después de volver a entrar por sesión caducada. Si en esos días no hay ninguno
+      LISTO, lo dice así. La 2.ª vuelta de la búsqueda por número no borra el número escrito en "Buscar".
 
 ## Historial de esta lista
 
@@ -599,6 +604,8 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
   Descargas › JAT Control Suite (OneSync lo sube a OneDrive), más el respaldo total. Personal y Venta, 10 pruebas cada una.
 - 2026-12-13: **Paquete LISTO, tras prueba real**: Detalles se lee por filas visibles (tablas partidas), resumen con
   IMPORTAR TODOS y REINTENTAR (sin casillas), ventanas blancas legibles, arranca en la página 1. 28 pruebas bien.
+- 2026-12-13: **Paquete LISTO — fechas**: pone los últimos 15 días en la Búsqueda de OneView antes de leer (OneView
+  abría con solo el día de hoy y la lista salía vacía). 33 pruebas bien.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
