@@ -8,6 +8,7 @@ import org.json.JSONObject
  *  1. busca en la lista la fila con ese número y toca su enlace para abrir el egreso;
  *  2. si no está a la vista, lo escribe en la casilla de búsqueda de OneView y toca Buscar;
  *  3. nunca toca enlaces de anular, eliminar, imprimir ni exportar.
+ * fase "casilla" = no tocar filas, solo escribir en la casilla de búsqueda.
  * Devuelve un JSON: {r:"abrir"} {r:"buscando"} {r:"varios",filas:[...]} {r:"login"} {r:"nada"} {r:"sin-enlace"}.
  * Se prueba fuera del teléfono con android/pruebas/oneview_buscar.test.js.
  */
@@ -65,7 +66,7 @@ object OneViewBuscar {
       if (coincide(tr.textContent)) filas.push(tr);
     }
   }
-  if (filas.length) {
+  if (filas.length && fase !== 'casilla') {
     var tr0 = filas.length === 1 ? filas[0] : (elegir >= 0 && elegir < filas.length ? filas[elegir] : null);
     if (!tr0) {
       var textos = [];

@@ -31,6 +31,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,6 +65,7 @@ class OneViewActivity : Activity() {
     private var elegido = -1
     private var limiteBusqueda = 0L
     private var vueltaBusqueda = 0
+    private var lote: LoteOneView? = null   // "Todos los LISTO" o búsqueda por número en la lista
 
     private val azul = Color.parseColor("#0A1F44")
     private val oro = Color.parseColor("#C9A227")
@@ -216,11 +218,15 @@ class OneViewActivity : Activity() {
         raiz.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // ---- botón grande de abajo
-        val importar = boton("📥  IMPORTAR ESTE EGRESO A JAT", oro, Color.parseColor("#0A1322"), 21f)
+        val importar = boton("📥 IMPORTAR\nESTE EGRESO", oro, Color.parseColor("#0A1322"), 18f)
         importar.setOnClickListener { importar() }
+        // 13 dic 2026: trae de una vez todos los egresos que dicen LISTO en la lista
+        val listos = boton("📦 TRAER TODOS\nLOS LISTO", azul, Color.WHITE, 18f, oro)
+        listos.setOnClickListener { traerListos() }
         val pie = LinearLayout(this)
         pie.setPadding(dp(10), dp(8), dp(10), dp(10))
-        pie.addView(importar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
+        pie.addView(importar, LinearLayout.LayoutParams(0, dp(72), 1f).apply { marginEnd = dp(8) })
+        pie.addView(listos, LinearLayout.LayoutParams(0, dp(72), 1f))
         raiz.addView(pie, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         setContentView(raiz)
@@ -491,7 +497,65 @@ class OneViewActivity : Activity() {
         titulo.text = "Buscando egreso $n…"
         web.loadUrl(OneView.EGRESOS) // la lista desde cero (sin filtros de una búsqueda anterior)
         val v = vueltaBusqueda
-        web.postDelayed({ pasoBusqueda(v) }, 1500)
+        web.postDelayed({ buscarEnLista(v, n, segunda = false) }, 1500)
+    }
+
+    /**
+     * Busca el número en la columna Secuencial de la lista (hasta 3 páginas) y lee sus Detalles con los datos
+     * de la fila (secuencial, origen, destino). Si no está, lo escribe en la casilla de búsqueda de OneView.
+     * Si la pantalla no es la lista conocida, usa el buscador general (pasoBusqueda).
+     */
+    private fun buscarEnLista(v: Int, n: String, segunda: Boolean) {
+        if (v != vueltaBusqueda || buscando == null) return
+        lote = LoteOneView(web, lector(), JSONObject().put("numero", n), if (segunda) 1 else 3,
+            alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
+            progreso = { titulo.text = "Buscando egreso $n…" },
+            fin = fin@{ r ->
+                lote = null
+                if (v != vueltaBusqueda || buscando == null) return@fin
+                val buenos = r.leidos.mapNotNull { l -> l.datos?.let { l.fila to it } }
+                when {
+                    buenos.size == 1 -> terminarBusqueda(buenos[0].second)
+                    buenos.size > 1 -> {
+                        val textos = Array<CharSequence>(buenos.size) { i ->
+                            val f = buenos[i].first
+                            f.optString("sec") + "\n" + f.optString("origen") + " → " + f.optString("destino")
+                        }
+                        AlertDialog.Builder(this).setTitle("Hay ${buenos.size} egresos con el $n. ¿Cuál?")
+                            .setItems(textos) { _, i -> terminarBusqueda(buenos[i].second) }
+                            .setNegativeButton("Cancelar") { _, _ -> buscando = null }
+                            .setOnCancelListener { buscando = null }.show()
+                    }
+                    r.leidos.isNotEmpty() -> noEncontrado("Encontré el egreso $n, pero: ${r.leidos[0].error}.")
+                    r.hallado && !segunda -> web.evaluateJavascript(OneViewBuscar.script(n, "casilla")) { crudo ->
+                        val t = try { JSONObject(JSONArray("[$crudo]").getString(0)).optString("r") } catch (e: Exception) { "" }
+                        if (t == "buscando") web.postDelayed({ buscarEnLista(v, n, segunda = true) }, 2500)
+                        else noEncontrado("No encontré el egreso $n en las 3 primeras páginas de OneView.\n\nRevisa el número.")
+                    }
+                    r.hallado -> noEncontrado("No encontré el egreso $n en OneView.\n\nRevisa el número.")
+                    r.error?.contains("sesión") == true -> noEncontrado(r.error ?: "")
+                    else -> { // otra pantalla: buscador general de antes
+                        faseBusqueda = ""
+                        limiteBusqueda = System.currentTimeMillis() + 20000
+                        pasoBusqueda(v)
+                    }
+                }
+            })
+        lote?.empezar()
+    }
+
+    private fun terminarBusqueda(datos: JSONObject) {
+        buscando = null
+        titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
+        confirmar(datos, null)
+    }
+
+    private fun noEncontrado(texto: String) {
+        buscando = null
+        titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
+        AlertDialog.Builder(this).setMessage(texto)
+            .setPositiveButton("OTRO NÚMERO") { _, _ -> ventanaBuscar() }
+            .setNegativeButton("Cerrar", null).show()
     }
 
     /** Se repite cada segundo hasta abrir el egreso (también espera si OneView pide la clave). */
@@ -499,13 +563,6 @@ class OneViewActivity : Activity() {
         val n = buscando ?: return
         if (v != vueltaBusqueda || isFinishing) return
         fun otraVez(ms: Long = 1000) = web.postDelayed({ pasoBusqueda(v) }, ms)
-        fun noEncontrado(texto: String) {
-            buscando = null
-            titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
-            AlertDialog.Builder(this).setMessage(texto)
-                .setPositiveButton("OTRO NÚMERO") { _, _ -> ventanaBuscar() }
-                .setNegativeButton("Cerrar", null).show()
-        }
         val vencido = System.currentTimeMillis() > limiteBusqueda
         if (faseBusqueda == "abrir") {
             extraer { datos, _ ->
@@ -542,6 +599,101 @@ class OneViewActivity : Activity() {
         }
     }
 
+    /**
+     * 📦 Traer todos los LISTO (13 dic 2026): recorre la lista de egresos (hasta 6 páginas, para cuando una página
+     * ya no trae ninguno LISTO), abre Detalles de cada uno y al final muestra la lista con casillas para importar.
+     */
+    private fun traerListos() {
+        if (lote != null) return
+        buscando = null
+        vueltaBusqueda++
+        pedirNumero = false
+        val texto = TextView(this).apply {
+            text = "Buscando los egresos que dicen LISTO…"; setTextColor(Color.BLACK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(22), dp(18), dp(22), dp(6))
+        }
+        val espera = AlertDialog.Builder(this).setTitle("📦 Traer todos los LISTO").setView(texto)
+            .setCancelable(false)
+            .setNegativeButton("DETENER") { _, _ -> lote?.detener() }
+            .show()
+        if (!(web.url ?: "").contains("ListaEgresos")) web.loadUrl(OneView.EGRESOS)
+        lote = LoteOneView(web, lector(), JSONObject().put("evento", "LISTO"), MAX_PAGINAS_LISTOS,
+            alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
+            progreso = { texto.text = it },
+            fin = { r ->
+                lote = null
+                try { espera.dismiss() } catch (e: Exception) { }
+                when {
+                    r.leidos.isNotEmpty() -> resumenLote(r)
+                    r.error != null -> aviso(r.error)
+                    !r.detenido -> aviso("No hay egresos que digan LISTO en la lista de OneView.")
+                }
+            })
+        web.postDelayed({ lote?.empezar() }, if ((web.url ?: "").contains("ListaEgresos")) 0L else 1500L)
+    }
+
+    private fun resumenLote(r: LoteOneView.Resultado) {
+        val caja = LinearLayout(this)
+        caja.orientation = LinearLayout.VERTICAL
+        caja.setPadding(dp(16), dp(8), dp(16), dp(8))
+        val fmt = { n: Double -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }
+        if (r.detenido) caja.addView(TextView(this).apply {
+            text = "Lo detuviste: estos son los que alcancé a leer."; setTextColor(Color.parseColor("#B00020"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f); typeface = Typeface.DEFAULT_BOLD
+        })
+        val casillas = mutableListOf<Pair<CheckBox, JSONObject>>()
+        r.leidos.forEach { l ->
+            val f = l.fila
+            val datos = l.datos
+            val cb = CheckBox(this)
+            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            cb.typeface = Typeface.DEFAULT_BOLD
+            cb.setPadding(0, dp(8), 0, dp(8))
+            val cab = f.optString("sec") + "\n" + f.optString("origen") + " → " + f.optString("destino")
+            if (datos == null) {
+                cb.text = "$cab\n✖ ${l.error}"
+                cb.isEnabled = false
+                cb.setTextColor(Color.parseColor("#B00020"))
+            } else {
+                val meta = datos.optJSONObject("meta") ?: JSONObject()
+                val prods = datos.optJSONArray("productos")?.length() ?: 0
+                val leido = datos.optDouble("totalLeido", 0.0)
+                val cuadra = !meta.has("totalDocumento") || Math.abs(meta.optDouble("totalDocumento") - leido) < 0.001
+                val nota = when {
+                    !cuadra -> "\n⚠ Dice ${fmt(meta.optDouble("totalDocumento"))} artículos y se leyeron ${fmt(leido)}"
+                    meta.has("aviso") -> "\n⚠ " + meta.optString("aviso")
+                    else -> " ✔"
+                }
+                cb.text = "$cab\n$prods productos · ${fmt(leido)} artículos$nota"
+                cb.setTextColor(if (nota == " ✔") Color.BLACK else Color.parseColor("#B00020"))
+                cb.isChecked = true
+                casillas.add(cb to datos)
+            }
+            caja.addView(cb)
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(caja)
+        val d = AlertDialog.Builder(this)
+            .setTitle("${casillas.size} egreso(s) LISTO leídos")
+            .setView(scroll)
+            .setPositiveButton("IMPORTAR", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val elegidos = JSONArray()
+                casillas.filter { it.first.isChecked }.forEach { elegidos.put(it.second) }
+                if (elegidos.length() == 0) { aviso("Marca al menos un egreso."); return@setOnClickListener }
+                d.dismiss()
+                OneView.guardar(JSONObject().put("jatOneViewLote", 1).put("egresos", elegidos).toString())
+                setResult(RESULT_OK)
+                finish()
+            }
+        }
+        d.show()
+    }
+
     private fun confirmar(datos: JSONObject, otroNumero: String? = null) {
         val meta = datos.optJSONObject("meta") ?: JSONObject()
         val productos = datos.optJSONArray("productos")?.length() ?: 0
@@ -554,9 +706,10 @@ class OneViewActivity : Activity() {
         else "⚠ El egreso dice " + fmt(meta.optDouble("totalDocumento")) + " artículos y se leyeron " + fmt(leido) + ". Revisa antes de verificar."
 
         val t = TextView(this)
-        val distinto = if (otroNumero != null) "\n\n⚠ Buscaste el $otroNumero y este egreso es otro. Revisa antes de importar." else ""
+        val distinto = (if (otroNumero != null) "\n\n⚠ Buscaste el $otroNumero y este egreso es otro. Revisa antes de importar." else "") +
+            (meta.optString("aviso").takeIf { it.isNotEmpty() }?.let { "\n\n⚠ $it" } ?: "")
         t.text = "$sec\n$ruta\n$productos productos · ${fmt(leido)} artículos\n\n$linea$distinto"
-        t.setTextColor(if (cuadra && otroNumero == null) Color.BLACK else Color.parseColor("#B00020"))
+        t.setTextColor(if (cuadra && distinto.isEmpty()) Color.BLACK else Color.parseColor("#B00020"))
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         t.typeface = Typeface.DEFAULT_BOLD
         t.setPadding(dp(22), dp(18), dp(22), dp(6))
@@ -570,6 +723,10 @@ class OneViewActivity : Activity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    companion object {
+        const val MAX_PAGINAS_LISTOS = 6
     }
 
     @Deprecated("Deprecated in Java")
@@ -589,6 +746,7 @@ class OneViewActivity : Activity() {
     }
 
     override fun onDestroy() {
+        lote?.detener()
         try {
             web.destroy()
         } catch (e: Exception) {

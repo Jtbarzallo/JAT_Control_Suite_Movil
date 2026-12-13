@@ -8544,6 +8544,7 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
 
   function recibir(d) {
     try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { aviso('❌ Los datos de OneView llegaron dañados. Vuelve a importar.', 'error'); return false; }
+    if (d && d.jatOneViewLote && Array.isArray(d.egresos)) return recibirLote(d.egresos);
     if (!d || !d.jatOneView || !Array.isArray(d.productos) || !d.productos.length) { aviso('❌ El egreso de OneView llegó vacío. Abre el egreso con la lista de productos y vuelve a importar.', 'error'); return false; }
     if (typeof cargarVistaNuevoEgreso !== 'function' || typeof procesarTablaPegada !== 'function') { aviso('Esta versión no puede abrir egresos de OneView', 'error'); return false; }
     try { const vm = document.getElementById('verificadorModal'); if (vm && vm.style.display === 'flex' && typeof cerrarVerificador === 'function') cerrarVerificador(); } catch (_) { }
@@ -8559,6 +8560,22 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
       }
     } catch (_) { }
     return true;
+  }
+
+  // Paquete de egresos LISTO traídos de la lista de OneView (13 dic 2026): cada uno se guarda como siempre
+  // (mismo nombre, mismo respaldo, conserva el avance si ya existía) y al final se vuelve a Inicio.
+  function recibirLote(lista) {
+    let ok = 0; const malos = [];
+    lista.forEach(e => {
+      const sec = (e && e.meta && e.meta.secuencial) || '';
+      // Mismo formato que reconoce el lector de egresos: si no, dos egresos podrían juntarse en uno
+      if (!/^EGR-\d{3}-\d{3}-\d{3}-\d{9}$/i.test(sec)) { malos.push((sec || '¿?') + ' (número no reconocido)'); return; }
+      if (recibir(e)) ok++; else malos.push(sec);
+    });
+    try { if (typeof irInicio === 'function') irInicio(); } catch (_) { }
+    aviso(`✅ ${ok} egreso(s) de OneView guardados. Están en Inicio para revisar.` +
+      (malos.length ? ` ⚠ No entraron: ${malos.join(', ')}` : ''), malos.length ? 'warning' : 'success');
+    return ok > 0;
   }
 
   // Archivo .oneview.json (descargado con el marcador): lo reconoce "Abrir archivo de egreso" y "Compartir"

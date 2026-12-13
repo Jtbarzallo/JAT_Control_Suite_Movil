@@ -403,6 +403,28 @@ Pedido de Jorge: que buscar el egreso sea directo, como la ventana de la clave, 
 - [ ] Falta probar con la lista real de OneView (desde aquí no se puede entrar). Si no encuentra el egreso, pedir a
       Jorge captura de la lista de egresos.
 
+## OneView dentro de la APK: 📦 Traer todos los LISTO (13 dic 2026)
+Pedido de Jorge: descargar en paquete solo los egresos que dicen **LISTO** (los "PASA A INGRESO DE TRANSFERENCIA" ya
+los revisan los locales). Lista real (capturas de Jorge): Secuencial, Fecha de comprobante, Bodega origen, Bodega
+destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **Detalles** · Imprimir · Contabilizacion.
+"Detalles" abre una ventanita solo para ver, con la tabla de productos y No. artículos.
+- [ ] Botón **📦 TRAER TODOS LOS LISTO** (abajo, junto a IMPORTAR ESTE EGRESO). Recorre la lista (mínimo 2 páginas;
+      sigue mientras la página traiga algún LISTO; máximo 6), abre **solo Detalles** de cada LISTO, lee sus
+      productos, cierra la ventanita y pasa al siguiente. Nunca toca Editar, Eliminar, Imprimir ni Contabilizacion.
+- [ ] Ventana de avance ("Leyendo 3: EGR-… MONAY SHOPPING → RICAURTE") con **DETENER**. Al final, lista con casillas
+      (todas marcadas; en rojo si no cuadra "No. artículos" o si no se pudo abrir) y **IMPORTAR**.
+- [ ] Origen, destino, fecha y secuencial salen de la **fila de la lista** (la ventanita solo trae concepto y productos).
+- [ ] Si OneView dice "La sesión ha caducado", entra de nuevo solo (clave guardada) y sigue sin repetir los ya leídos.
+- [ ] JAT (Personal y Venta) recibe el paquete (`jatOneViewLote`): guarda cada egreso como siempre (conserva el avance
+      si ya existía, no duplica) y vuelve a Inicio. **Candado:** un egreso con número fuera del formato
+      `EGR-000-000-000-000000000` no se guarda (dos egresos podrían juntarse en uno) y se avisa cuál no entró.
+- [ ] **Buscar egreso por número** ahora busca primero en la columna Secuencial (hasta 3 páginas) y abre su Detalles
+      con los datos de la fila (antes podía tomar el primer secuencial de la página como número del egreso). Si no
+      está, lo escribe en la casilla de búsqueda de OneView sin tocar filas.
+- [ ] Pruebas: `android/pruebas/oneview_lote.test.js` (25 casos con copia de la lista real) y
+      `android/pruebas/jat_recibir_lote.test.js` (Personal y Venta guardan el paquete, no duplican, candado).
+- [ ] Falta probar con OneView real: cómo cierra la ventanita (✖) y cómo cambia de página "siguiente".
+
 ## Historial de esta lista
 
 - 2026-11-09: creada. Se agregaron los filtros y el gatillo en Sacar, la lista con filtros
@@ -556,6 +578,9 @@ Pedido de Jorge: que buscar el egreso sea directo, como la ventana de la clave, 
 - 2026-12-13: **APK — ventana "Buscar egreso"**: escribe el número (o Enter / pistola NETUM) y la app abre el egreso
   en OneView y pregunta si lo importa. Nunca toca Anular/Eliminar/Imprimir. 16 pruebas del buscador, todas bien.
   Venta y PC no tienen ventana OneView: sin cambios.
+- 2026-12-13: **APK — 📦 Traer todos los LISTO**: recorre la lista de egresos, abre solo "Detalles" de los LISTO, los
+  lee y los importa juntos (casillas para elegir). Buscar por número usa la fila de la lista. JAT Personal y Venta
+  reciben el paquete, con candado contra números no reconocidos. 25 + 4 pruebas nuevas, todas bien.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,

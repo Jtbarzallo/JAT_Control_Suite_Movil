@@ -195,6 +195,40 @@
     };
   }
   window.JATOneViewExtraer = extraer;
+
+  // ---------------------------------------------------------------- ventanita "Detalles" de la lista (13 dic 2026)
+  // En la lista de egresos, el enlace "Detalles" abre una ventanita con la tabla de productos.
+  // Se lee solo la tabla que está a la vista (las ventanitas cerradas no cuentan).
+  function aLaVista(el) { try { return el.getClientRects().length > 0; } catch (e) { return true; } }
+  function detalleVisible() {
+    var docs = documentos(), mejor = null;
+    for (var i = 0; i < docs.length; i++) {
+      var tablas = docs[i].querySelectorAll('table');
+      for (var k = 0; k < tablas.length; k++) {
+        if (tablas[k].querySelector('table') || !aLaVista(tablas[k])) continue;
+        var prods = productosDesdeTablas(tablas[k]);
+        if (prods.length && (!mejor || prods.length > mejor.p.length)) mejor = { t: tablas[k], p: prods };
+      }
+    }
+    if (!mejor) return { ok: false };
+    var c = mejor.t, txt = '';
+    for (var j = 0; j < 12 && c.parentElement; j++) {
+      c = c.parentElement; txt = c.textContent || '';
+      if (/No\.?\s*art[ií]culos/i.test(txt) && /Concepto/i.test(txt)) break;
+    }
+    var total = null, m = txt.match(/No\.?\s*art[ií]culos\s*:?\s*([\d.,]+)/i);
+    if (m) total = numero(m[1]);
+    var concepto = '';
+    m = limpio(txt).match(/Concepto\s*:?\s*(.*?)\s*(?:Observaciones|Detalle\b|$)/i);
+    if (m) concepto = m[1];
+    var suma = mejor.p.reduce(function (s, p) { return s + p.cantidad; }, 0);
+    return {
+      ok: true, productos: mejor.p, totalDocumento: total, concepto: concepto,
+      totalLeido: Math.round(suma * 1000) / 1000,
+      firma: mejor.p.map(function (p) { return p.codigo + 'x' + p.cantidad; }).join('|')
+    };
+  }
+  window.JATOneViewDetalle = detalleVisible;
   if (window.__JAT_SOLO_EXTRAER) return; // la app de Android solo pide los datos
 
   // ================================================================ ventana del marcador (Chrome)
