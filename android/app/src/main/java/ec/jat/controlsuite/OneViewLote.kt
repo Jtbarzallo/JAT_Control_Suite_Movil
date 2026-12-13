@@ -101,16 +101,30 @@ object OneViewLoteJS {
   function docs(w, l){ try { l.push(w.document); } catch(e) { return l; } for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], l); return l; }
   var todos = docs(window, []);
   for (var d = 0; d < todos.length; d++) {
-    var doc = todos[d], rotulo = '', campos = {};
-    var nodos = doc.querySelectorAll('label, input');
-    for (var n = 0; n < nodos.length; n++) {
-      var e = nodos[n];
-      if (e.tagName === 'LABEL') { rotulo = String(e.textContent || '').replace(/\s+/g, ' ').trim(); continue; }
-      var tipo = (e.getAttribute('type') || 'text').toLowerCase();
+    // 13 dic: el texto que va antes de cada casilla, venga en <label>, <span>, <div> o celda (antes solo <label>)
+    var doc = todos[d], rotulo = '', campos = {}, fechas = [], textos = [];
+    var cam = doc.createTreeWalker(doc.body || doc, 5 /* elementos y textos */);
+    for (var nd = cam.nextNode(); nd; nd = cam.nextNode()) {
+      if (nd.nodeType === 3) {
+        var p = nd.parentElement && nd.parentElement.tagName;
+        var t = String(nd.nodeValue || '').replace(/\s+/g, ' ').trim();
+        if (t && !/^(SCRIPT|STYLE|OPTION|BUTTON|A)$/.test(p)) rotulo = t;
+        continue;
+      }
+      if (nd.tagName !== 'INPUT') continue;
+      var tipo = (nd.getAttribute('type') || 'text').toLowerCase();
       if (!/^(text|search)$/.test(tipo)) continue;
-      if (/desde/i.test(rotulo) && !campos.desde) campos.desde = e;
-      else if (/hasta/i.test(rotulo) && !campos.hasta) campos.hasta = e;
-      else if (/^buscar$/i.test(rotulo) && !campos.buscar) campos.buscar = e;
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(nd.value)) fechas.push(nd); else textos.push(nd);
+      if (/desde/i.test(rotulo) && !campos.desde) campos.desde = nd;
+      else if (/hasta/i.test(rotulo) && !campos.hasta) campos.hasta = nd;
+      else if (/^buscar:?$/i.test(rotulo) && !campos.buscar) campos.buscar = nd;
+      rotulo = '';
+    }
+    // Si no se reconocen por el texto: las dos casillas con fecha (dd/mm/aaaa) son desde y hasta
+    if ((!campos.desde || !campos.hasta) && fechas.length === 2) { campos.desde = fechas[0]; campos.hasta = fechas[1]; }
+    if (campos.hasta && !campos.buscar) {
+      for (var q = 0; q < textos.length; q++)
+        if (campos.hasta.compareDocumentPosition(textos[q]) & 4) { campos.buscar = textos[q]; break; }
     }
     if (!campos.desde || !campos.hasta) continue;
     var m = String(doc.body.textContent || '').match(/EGR-\d{3}-\d{3}-\d{3}-\d+/);
@@ -302,7 +316,11 @@ class LoteOneView(
                     // búsqueda hecha y la lista no aparece: no hay egresos en esas fechas
                     r.optBoolean("busqueda") && filtradoEn > 0 && ahora() - filtradoEn > ESPERA_VACIA -> { hallado = true; terminar(null) }
                     ahora() < hasta -> luego(PASO) { leerPagina(esperaCambio, hasta, distintaDe, cambioHasta) }
-                    else -> terminar(if (hallado) null else "No encontré la lista de egresos de OneView.")
+                    else -> terminar(when {
+                        hallado -> null
+                        r.optBoolean("busqueda") -> "OneView no mostró la lista: no pude poner las fechas de la Búsqueda. Pon tú las fechas, toca Buscar y vuelve a tocar 📦."
+                        else -> "No encontré la lista de egresos de OneView."
+                    })
                 }
             }
         }

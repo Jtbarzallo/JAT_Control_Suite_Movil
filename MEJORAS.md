@@ -443,6 +443,9 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       número ponen **los últimos 15 días** (`LoteOneView.DIAS_ATRAS`), vacían "Buscar" y tocan **Buscar** (nunca
       Limpiar) antes de leer; también después de volver a entrar por sesión caducada. Si en esos días no hay ninguno
       LISTO, lo dice así. La 2.ª vuelta de la búsqueda por número no borra el número escrito en "Buscar".
+      - v1.0.35: seguía "No encontré la lista" (captura 10:41): las casillas de fecha se buscaban solo por <label>.
+        Ahora por el texto que va antes de cada casilla (label, span, div o celda) y, si no, por su contenido
+        (dd/mm/aaaa). Si aun así no se pueden poner, el aviso lo dice y muestra la versión de la app.
 
 ## Historial de esta lista
 

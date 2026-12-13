@@ -647,7 +647,7 @@ class OneViewActivity : Activity() {
                 when {
                     alTerminar != null -> alTerminar(r)
                     r.leidos.isNotEmpty() -> resumenLote(r)
-                    r.error != null -> aviso(r.error)
+                    r.error != null -> aviso(r.error + "\n\n(JAT Control Suite v${versionApp()})")
                     !r.detenido -> aviso("No hay egresos que digan LISTO en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.")
                 }
             })
@@ -709,6 +709,8 @@ class OneViewActivity : Activity() {
             resumenLote(LoteOneView.Resultado(juntos.values.toList(), true, null, nuevo.detenido))
         }
     }
+
+    private fun versionApp(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
 
     private fun numeroCorto(n: Double) = if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()
 

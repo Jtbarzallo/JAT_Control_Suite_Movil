@@ -150,6 +150,19 @@ w.eval("document.querySelector('[name=q]').value='8327'");
 ok(filtrar(w, '28/11/2026', '13/12/2026', false).r === 'ya', 'buscar por número (2.ª vuelta): no borra el número escrito');
 ok(filtrar(pagina(EGRESOS), '28/11/2026', '13/12/2026', true).r === 'no', 'sin formulario de Búsqueda: no toca nada');
 
+// la Búsqueda armada de otras formas: rótulos en <span>/<div> y casillas sin rótulo reconocible
+for (const [nombre, html] of [
+  ['rótulos en <span>', `<div><span>Fecha de comprobante desde</span><div><input name=fd value="13/12/2026"></div></div>
+     <div><span>Fecha de comprobante hasta</span><div><input name=fh value="13/12/2026"></div></div>
+     <div><span>Buscar</span><input name=q value="x"></div>`],
+  ['solo por la fecha escrita', `<p>A</p><input name=fd value="13/12/2026"><p>B</p><input name=fh value="13/12/2026"><p>C</p><input name=q value="x">`],
+]) {
+  const ww = new JSDOM(`<form onsubmit="return false">${html}<button type=button onclick="var v=function(n){return document.querySelector('[name='+n+']').value};toques.push(v('fd')+'-'+v('fh')+'-['+v('q')+']')">Buscar</button><button type=button>Limpiar</button></form>`, { runScripts: 'dangerously' }).window;
+  ww.toques = [];
+  r = filtrar(ww, '28/11/2026', '13/12/2026', true);
+  ok(r.r === 'ok' && ww.toques.join() === '28/11/2026-13/12/2026-[]', 'Búsqueda con ' + nombre + ': pone fechas, vacía Buscar y busca');
+}
+
 // ---- el lector de siempre sigue igual
 dom = new JSDOM(`<p>EGR-001-002-003-000001234</p><table><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr>
   <tr><td>059320241123</td><td>PARLANTE</td><td>UNIDAD</td><td>RICAURTE</td><td>2.00</td></tr></table>`, { runScripts: 'dangerously' });
