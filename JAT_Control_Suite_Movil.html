@@ -8565,17 +8565,32 @@ body.d-mar .vl-cat.on { background: var(--mar-oro, #d9ad5b); border-color: var(-
   // Paquete de egresos LISTO traídos de la lista de OneView (13 dic 2026): cada uno se guarda como siempre
   // (mismo nombre, mismo respaldo, conserva el avance si ya existía) y al final se vuelve a Inicio.
   function recibirLote(lista) {
-    let ok = 0; const malos = [];
-    lista.forEach(e => {
-      const sec = (e && e.meta && e.meta.secuencial) || '';
-      // Mismo formato que reconoce el lector de egresos: si no, dos egresos podrían juntarse en uno
-      if (!/^EGR-\d{3}-\d{3}-\d{3}-\d{9}$/i.test(sec)) { malos.push((sec || '¿?') + ' (número no reconocido)'); return; }
-      if (recibir(e)) ok++; else malos.push(sec);
-    });
-    try { if (typeof irInicio === 'function') irInicio(); } catch (_) { }
-    aviso(`✅ ${ok} egreso(s) de OneView guardados. Están en Inicio para revisar.` +
-      (malos.length ? ` ⚠ No entraron: ${malos.join(', ')}` : ''), malos.length ? 'warning' : 'success');
-    return ok > 0;
+    // 13 dic 2026 (pedido de Jorge): cada egreso del paquete se escribe en la carpeta de trabajo
+    // (APK: Descargas › JAT Control Suite › Egresos, Backups, Reportes; OneSync la sube a OneDrive).
+    // Antes solo quedaba el archivo del último egreso, porque el guardado en carpeta guarda el egreso abierto.
+    (async () => {
+      let ok = 0, enCarpeta = 0; const malos = [];
+      const guardarEnCarpeta = async () => {
+        if (typeof syncOneDriveNow !== 'function') return false;
+        try { await syncOneDriveNow(false); return true; } catch (_) { return false; }
+      };
+      for (const e of lista) {
+        const sec = (e && e.meta && e.meta.secuencial) || '';
+        // Mismo formato que reconoce el lector de egresos: si no, dos egresos podrían juntarse en uno
+        if (!/^EGR-\d{3}-\d{3}-\d{3}-\d{9}$/i.test(sec)) { malos.push((sec || '¿?') + ' (número no reconocido)'); continue; }
+        if (!recibir(e)) { malos.push(sec); continue; }
+        ok++;
+        if (await guardarEnCarpeta()) enCarpeta++;
+      }
+      window.__jatUltimoRespaldoTotal = 0; // y el respaldo con todos los egresos (Config/HAT_EGRESOS_RESPALDO.json)
+      await guardarEnCarpeta();
+      try { if (typeof irInicio === 'function') irInicio(); } catch (_) { }
+      const carpeta = (typeof isAndroidBridge === 'function' && isAndroidBridge()) ? ' y en la carpeta de OneDrive (Descargas › JAT Control Suite › Egresos)' : '';
+      aviso(`✅ ${ok} egreso(s) de OneView guardados${enCarpeta ? carpeta : ''}. Están en Inicio para revisar.` +
+        (malos.length ? ` ⚠ No entraron: ${malos.join(', ')}` : ''), malos.length ? 'warning' : 'success');
+      window.__jatUltimoLote = { ok, enCarpeta, malos };
+    })();
+    return true;
   }
 
   // Archivo .oneview.json (descargado con el marcador): lo reconoce "Abrir archivo de egreso" y "Compartir"

@@ -424,6 +424,11 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
 - [ ] Pruebas: `android/pruebas/oneview_lote.test.js` (25 casos con copia de la lista real) y
       `android/pruebas/jat_recibir_lote.test.js` (Personal y Venta guardan el paquete, no duplican, candado).
 - [ ] Falta probar con OneView real: cómo cierra la ventanita (✖) y cómo cambia de página "siguiente".
+- [ ] **Cada egreso del paquete se guarda en la carpeta de OneDrive** (pedido de Jorge, 13 dic): Descargas › JAT Control
+      Suite › Egresos/…hat (+ Backups, Reportes y Config/HAT_EGRESOS_RESPALDO.json), que OneSync sube a OneDrive ›
+      BODEGA RICAURTE › REVISION DIGITAL › REVISIONES POR LOCAL. Antes solo quedaba el archivo del último egreso del
+      paquete (el guardado en carpeta guarda el egreso abierto). Regla del respaldo: cumplida para el paquete.
+      Prueba: `jat_recibir_lote.test.js` revisa los 3 archivos .hat, Backups, Reportes y el respaldo, en Personal y Venta.
 
 ## Historial de esta lista
 
@@ -581,6 +586,8 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
 - 2026-12-13: **APK — 📦 Traer todos los LISTO**: recorre la lista de egresos, abre solo "Detalles" de los LISTO, los
   lee y los importa juntos (casillas para elegir). Buscar por número usa la fila de la lista. JAT Personal y Venta
   reciben el paquete, con candado contra números no reconocidos. 25 + 4 pruebas nuevas, todas bien.
+- 2026-12-13: **Paquete LISTO → carpeta de OneDrive**: cada egreso del paquete escribe su .hat, Backup y Reporte en
+  Descargas › JAT Control Suite (OneSync lo sube a OneDrive), más el respaldo total. Personal y Venta, 10 pruebas cada una.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
