@@ -379,9 +379,14 @@ Jorge ponía usuario y clave en la ventana OneView de la APK y no lo dejaba entr
       escribe y toca Ingresar solo. Si OneView no los acepta, avisa y pregunta de nuevo con los nuevos. Cifrados con el
       Android Keystore (`Clave.kt`), solo en el teléfono. **Excepción a la regla 3:** la clave NO va a OneDrive ni a
       respaldos (si se reinstala la app, se escribe una vez de nuevo). Se borran en **Más › Borrar usuario y clave**.
+- [ ] **Ventana propia "Entrar a OneView"** (13 dic 2026): con la v1.0.28 OneView respondía "El usuario y/o la
+      contraseña están incorrectos" (en Chrome sí entra). Al salir la pantalla de clave, la app pide usuario y clave en su
+      propia ventana (letra grande, sin mayúsculas ni sugerencias del teclado, **Mostrar clave**, "Guardar en este
+      teléfono" marcado), quita espacios, los escribe en OneView reemplazando lo que hubiera y toca **Iniciar sesión**.
+      Si OneView no los acepta, vuelve a abrirse con el aviso en rojo. "Escribir en la página" deja hacerlo a mano.
 - [ ] **Va directo a la lista de egresos** (`ListaEgresosTransferencia.do?sp=lpage98&orig=I559F6G`) al entrar, y
       botón **Egresos** arriba. "Inicio de OneView" quedó en **Más**.
-- [ ] Prueba del lector de la pantalla de clave: `node android/pruebas/oneview_login.test.js` (con jsdom), 13 casos.
+- [ ] Prueba del lector de la pantalla de clave: `node android/pruebas/oneview_login.test.js` (con jsdom), 16 casos.
 
 ## Historial de esta lista
 
@@ -530,6 +535,9 @@ Jorge ponía usuario y clave en la ventana OneView de la APK y no lo dejaba entr
   muestra el error si no carga, **guarda usuario y clave cifrados** y entra solo, y **va directo a la lista de egresos**
   (botón Egresos; Inicio pasó a Más). Lector de la pantalla de clave probado con 13 casos (formulario, sin formulario,
   dentro de marco, clave con símbolos, no pisa lo escrito). Venta y PC no tienen esta ventana: sin cambios.
+- 2026-12-13: **APK — ventana "Entrar a OneView"**: OneView decía "usuario y/o contraseña incorrectos" escribiendo en la
+  página dentro de la app. Ahora la app pide usuario y clave en su ventana (letra grande, Mostrar clave, sin cambios del
+  teclado), los pone en OneView y toca Iniciar sesión; los guarda cifrados si se marca. 16 pruebas del lector, todas bien.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,

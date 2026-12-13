@@ -6,13 +6,14 @@ import org.json.JSONObject
  * Lector de la pantalla de inicio de sesión de OneView (12 dic 2026).
  * Busca la casilla de clave (también dentro de marcos), avisa a la app el usuario y la clave cuando
  * Jorge toca Ingresar (para preguntarle si se guardan) y, si ya están guardados, los escribe y entra solo.
- * Devuelve: "sin-login", "login" (pantalla de clave sin datos guardados), "lleno" o "auto" (tocó Ingresar).
+ * Devuelve: "sin-login", "login|<usuario escrito en la página>" (pantalla de clave) o "auto" (tocó Iniciar sesión).
+ * forzar = escribir aunque la casilla ya tenga algo (cuando Jorge entra desde la ventana de la app).
  * La misma función se prueba fuera del teléfono con android/pruebas/oneview_login.test.js.
  */
 object OneViewLogin {
 
     const val JS = """
-(function(guardado, auto){
+(function(guardado, auto, forzar){
   function docs(w, lista){
     try { lista.push(w.document); } catch(e) { return lista; }
     for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], lista);
@@ -46,16 +47,17 @@ object OneViewLogin {
       if (c) c.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' || ev.keyCode === 13) avisar(); }, true);
     });
   }
-  if (!guardado) return 'login';
+  function pantalla(){ return 'login|' + (u ? u.value : ''); }
+  if (!guardado) return pantalla();
   function poner(c, v){
-    if (!c || c.value) return;
+    if (!c || (c.value && !forzar)) return;
     c.focus(); c.value = v;
     c.dispatchEvent(new Event('input', {bubbles: true}));
     c.dispatchEvent(new Event('change', {bubbles: true}));
   }
   poner(u, guardado.u);
   poner(p, guardado.c);
-  if (!auto) return 'lleno';
+  if (!auto) return pantalla();
   var boton = caja.querySelector('button[type=submit],input[type=submit],input[type=image]');
   function porTexto(sel, masAdentro){
     var cand = caja.querySelectorAll(sel), elegido = null;
@@ -74,15 +76,15 @@ object OneViewLogin {
   avisar();
   if (boton) boton.click();
   else if (p.form) p.form.submit();
-  else return 'lleno';
+  else return pantalla();
   return 'auto';
-})(GUARDADO, AUTO)
+})(GUARDADO, AUTO, FORZAR)
 """
 
     /** Script listo para evaluateJavascript, con los datos guardados (o null) ya escapados. */
-    fun script(guardado: Clave.Datos?, auto: Boolean): String {
+    fun script(guardado: Clave.Datos?, auto: Boolean, forzar: Boolean = false): String {
         val g = if (guardado == null) "null"
         else JSONObject().put("u", guardado.usuario).put("c", guardado.clave).toString()
-        return JS.replace("GUARDADO, AUTO", "$g, $auto")
+        return JS.replace("GUARDADO, AUTO, FORZAR", "$g, $auto, $forzar")
     }
 }

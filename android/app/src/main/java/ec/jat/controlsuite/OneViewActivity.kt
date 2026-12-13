@@ -22,7 +22,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.text.InputType
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -44,7 +47,11 @@ class OneViewActivity : Activity() {
     // Inicio de sesión (12 dic 2026): usuario/clave que Jorge acaba de escribir, esperando a ver si entró
     private var capturado: Clave.Datos? = null
     private var autoIntentado = false
-    private var avisoClaveMala = false
+    private var intentoVentana = false   // entró desde la ventana "Entrar a OneView" de la app
+    private var guardarAlEntrar = false  // marcó "Guardar en este teléfono" en esa ventana
+    private var ventanaAbierta = false
+    private var cargas = 0
+    private var ventanaEnCarga = -1
     private var irAEgresos = true // al abrir la ventana, la primera página de OneView ya dentro lleva a Egresos
 
     private val azul = Color.parseColor("#0A1F44")
@@ -147,6 +154,7 @@ class OneViewActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 carga.visibility = View.GONE
                 titulo.text = view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
+                cargas++
                 if (esOneView(url)) {
                     revisarLogin(true)
                     // por si la pantalla de clave está en un marco que carga después
@@ -209,22 +217,27 @@ class OneViewActivity : Activity() {
     private fun esOneView(url: String?): Boolean =
         try { Uri.parse(url ?: "").host?.let { it == "lavictoria.ec" || it.endsWith(".lavictoria.ec") } == true } catch (e: Exception) { false }
 
-    /** Llena y entra solo con la clave guardada; si ya entró, ofrece guardar la clave y va a Egresos. */
+    /** Llena y entra solo con la clave guardada; si ya entró, guarda la clave y va a Egresos. */
     private fun revisarLogin(primeraVez: Boolean) {
         val guardado = Clave.leer(this)
         val auto = guardado != null && !autoIntentado
+        val carga = cargas
         web.evaluateJavascript(OneViewLogin.script(guardado, auto)) { crudo ->
-            val r = crudo?.trim('"') ?: ""
-            when (r) {
-                "auto" -> { autoIntentado = true; irAEgresos = true }
-                "login", "lleno" -> {
+            val r = try { JSONArray("[$crudo]").getString(0) } catch (e: Exception) { "" }
+            val tipo = r.substringBefore('|')
+            when {
+                tipo == "auto" -> { autoIntentado = true; irAEgresos = true }
+                tipo == "login" -> {
                     irAEgresos = true
-                    if (primeraVez && autoIntentado && guardado != null && !avisoClaveMala) {
-                        avisoClaveMala = true
-                        aviso("OneView no aceptó el usuario o la clave guardados.\n\nEscríbelos de nuevo y toca Ingresar: la app te preguntará si guarda los nuevos.")
+                    val fallo = autoIntentado || intentoVentana
+                    capturado = null
+                    if (ventanaEnCarga != carga && !ventanaAbierta) {
+                        ventanaEnCarga = carga
+                        val enPagina = r.substringAfter('|', "")
+                        ventanaEntrar(enPagina.ifBlank { guardado?.usuario ?: "" }, fallo)
                     }
                 }
-                "sin-login" -> if (primeraVez) yaEntro()
+                tipo == "sin-login" && primeraVez -> yaEntro()
             }
         }
     }
@@ -233,10 +246,91 @@ class OneViewActivity : Activity() {
         val nuevo = capturado
         capturado = null
         autoIntentado = false // entró: si la sesión vence, la próxima vez vuelve a entrar solo
-        if (nuevo != null && nuevo != Clave.leer(this)) preguntarGuardar(nuevo)
+        if (nuevo != null && nuevo != Clave.leer(this)) {
+            if (intentoVentana && guardarAlEntrar) {
+                if (!Clave.guardar(this, nuevo)) aviso("Entraste, pero no se pudo guardar la clave en este teléfono.")
+            } else if (!intentoVentana) preguntarGuardar(nuevo)
+        }
+        intentoVentana = false
         if (irAEgresos) {
             irAEgresos = false
             web.loadUrl(OneView.EGRESOS)
+        }
+    }
+
+    /**
+     * Ventana propia para entrar (13 dic 2026): en la casilla de la página el teclado podía cambiar la clave
+     * sin que Jorge lo viera (mayúscula, espacio) y OneView decía "usuario y/o contraseña incorrectos".
+     * Aquí la letra es grande, se puede ver la clave y la app la pone en OneView y toca Iniciar sesión.
+     */
+    private fun ventanaEntrar(usuarioInicial: String, fallo: Boolean) {
+        ventanaAbierta = true
+        val caja = LinearLayout(this)
+        caja.orientation = LinearLayout.VERTICAL
+        caja.setPadding(dp(22), dp(14), dp(22), dp(4))
+        fun texto(t: String, color: Int = Color.BLACK, tam: Float = 19f) = TextView(this).apply {
+            text = t; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, tam); typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        if (fallo) caja.addView(texto("OneView dijo que el usuario o la clave están incorrectos. Toca \"Mostrar clave\" y revisa letra por letra.", Color.parseColor("#B00020")))
+        val tipoTexto = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        val tipoClave = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        caja.addView(texto("Usuario"))
+        val usuario = EditText(this).apply {
+            setText(usuarioInicial); inputType = tipoTexto; setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); setTextColor(Color.BLACK)
+            typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
+        }
+        caja.addView(usuario)
+        caja.addView(texto("Clave"))
+        val clave = EditText(this).apply {
+            inputType = tipoClave; setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); setTextColor(Color.BLACK)
+            typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
+        }
+        caja.addView(clave)
+        val ver = CheckBox(this).apply { text = "Mostrar clave"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); setTextColor(Color.BLACK) }
+        ver.setOnCheckedChangeListener { _, si ->
+            clave.inputType = if (si) tipoTexto else tipoClave
+            clave.typeface = Typeface.DEFAULT_BOLD
+            clave.setSelection(clave.text.length)
+        }
+        caja.addView(ver)
+        val guardar = CheckBox(this).apply {
+            text = "Guardar en este teléfono (entrar solo la próxima vez)"; isChecked = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); setTextColor(Color.BLACK)
+        }
+        caja.addView(guardar)
+        if (usuarioInicial.isNotEmpty()) clave.requestFocus()
+
+        val d = AlertDialog.Builder(this).setTitle("Entrar a OneView").setView(caja)
+            .setPositiveButton("ENTRAR", null)
+            .setNegativeButton("Escribir en la página", null)
+            .setOnDismissListener { ventanaAbierta = false }
+            .create()
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val u = usuario.text.toString().trim()
+                val c = clave.text.toString().trim()
+                if (u.isEmpty() || c.isEmpty()) {
+                    aviso("Escribe el usuario y la clave."); return@setOnClickListener
+                }
+                d.dismiss()
+                entrar(Clave.Datos(u, c), guardar.isChecked)
+            }
+        }
+        d.show()
+    }
+
+    private fun entrar(datos: Clave.Datos, guardarlos: Boolean) {
+        intentoVentana = true
+        guardarAlEntrar = guardarlos
+        autoIntentado = true // que no se mezcle con la clave guardada en esta vuelta
+        web.evaluateJavascript(OneViewLogin.script(datos, auto = true, forzar = true)) { crudo ->
+            val r = try { JSONArray("[$crudo]").getString(0) } catch (e: Exception) { "" }
+            when (r.substringBefore('|')) {
+                "auto" -> { capturado = datos; irAEgresos = true }
+                "sin-login" -> aviso("Ya no está la pantalla de clave. Toca ⟳ y vuelve a intentar.")
+                else -> { capturado = datos; aviso("Escribí tus datos en OneView. Toca el botón rojo \"Iniciar sesión\".") }
+            }
         }
     }
 
