@@ -13,6 +13,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
@@ -53,6 +56,14 @@ class OneViewActivity : Activity() {
     private var cargas = 0
     private var ventanaEnCarga = -1
     private var irAEgresos = true // al abrir la ventana, la primera página de OneView ya dentro lleva a Egresos
+
+    // Buscar egreso por número (13 dic 2026): Jorge escribe el número y la app lo abre y pregunta si lo importa
+    private var pedirNumero = true       // al llegar a la lista de egresos se abre sola la ventana "Buscar egreso"
+    private var buscando: String? = null
+    private var faseBusqueda = ""        // "", "buscado" (ya lo escribió en la casilla de OneView), "abrir" (tocó el egreso)
+    private var elegido = -1
+    private var limiteBusqueda = 0L
+    private var vueltaBusqueda = 0
 
     private val azul = Color.parseColor("#0A1F44")
     private val oro = Color.parseColor("#C9A227")
@@ -98,8 +109,8 @@ class OneViewActivity : Activity() {
         titulo.typeface = Typeface.DEFAULT_BOLD
         titulo.maxLines = 1
         titulo.setPadding(dp(10), 0, dp(10), 0)
-        val egresos = boton("Egresos", azul, Color.WHITE, 16f, oro)
-        egresos.setOnClickListener { web.loadUrl(OneView.EGRESOS) }
+        val egresos = boton("🔍 Egreso", oro, Color.parseColor("#0A1322"), 17f)
+        egresos.setOnClickListener { ventanaBuscar() }
         val mas = boton("Más", azul, Color.WHITE, 16f, oro)
         mas.setOnClickListener { opciones() }
         val recargar = boton("⟳", azul, Color.WHITE, 20f, oro)
@@ -153,9 +164,13 @@ class OneViewActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 carga.visibility = View.GONE
-                titulo.text = view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
+                titulo.text = buscando?.let { "Buscando egreso $it…" } ?: view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
                 cargas++
                 if (esOneView(url)) {
+                    if (pedirNumero && buscando == null && (url ?: "").contains("ListaEgresos")) {
+                        pedirNumero = false
+                        ventanaBuscar()
+                    }
                     revisarLogin(true)
                     // por si la pantalla de clave está en un marco que carga después
                     web.postDelayed({ if (esOneView(web.url)) revisarLogin(false) }, 1200)
@@ -352,11 +367,12 @@ class OneViewActivity : Activity() {
 
     private fun opciones() {
         val usuario = Clave.leer(this)?.usuario
-        val items = mutableListOf("Inicio de OneView")
+        val items = mutableListOf("Inicio de OneView", "Lista de egresos")
         if (usuario != null) items.add("Borrar usuario y clave guardados ($usuario)")
         AlertDialog.Builder(this).setTitle("OneView")
             .setItems(items.toTypedArray()) { _, i ->
                 if (i == 0) web.loadUrl(OneView.INICIO)
+                else if (i == 1) web.loadUrl(OneView.EGRESOS)
                 else AlertDialog.Builder(this).setMessage("¿Borrar el usuario y la clave guardados de OneView?")
                     .setPositiveButton("BORRAR") { _, _ -> Clave.borrar(this); aviso("Listo. La próxima vez tendrás que escribirlos.") }
                     .setNegativeButton("Cancelar", null).show()
@@ -391,9 +407,17 @@ class OneViewActivity : Activity() {
     }
 
     private fun importar() {
+        extraer { datos, error ->
+            if (datos != null) confirmar(datos)
+            else aviso(error ?: "No encontré la tabla de productos. Abre el egreso (la pantalla con \"Detalle\") y vuelve a tocar IMPORTAR.")
+        }
+    }
+
+    /** Lee el egreso abierto con oneview/jat-oneview.js. Devuelve los datos, o null y el motivo. */
+    private fun extraer(fin: (JSONObject?, String?) -> Unit) {
         val codigo = lector()
         if (codigo.isEmpty()) {
-            aviso("Falta el lector de OneView en la app. Actualiza JAT Control Suite.")
+            fin(null, "Falta el lector de OneView en la app. Actualiza JAT Control Suite.")
             return
         }
         val js = "(function(){try{window.__JAT_SOLO_EXTRAER=true;\n" + codigo +
@@ -401,20 +425,124 @@ class OneViewActivity : Activity() {
         web.evaluateJavascript(js) { crudo ->
             try {
                 // evaluateJavascript devuelve el texto entre comillas
-                val texto = JSONArray("[$crudo]").getString(0)
-                val r = JSONObject(texto)
-                if (!r.optBoolean("ok")) {
-                    aviso(r.optString("error", "No encontré la tabla de productos. Abre el egreso con la lista de productos."))
-                    return@evaluateJavascript
-                }
-                confirmar(r.getJSONObject("datos"))
+                val r = JSONObject(JSONArray("[$crudo]").getString(0))
+                if (r.optBoolean("ok")) fin(r.getJSONObject("datos"), null)
+                else fin(null, r.optString("error").ifEmpty { null })
             } catch (e: Exception) {
-                aviso("No encontré la tabla de productos. Abre el egreso (la pantalla con \"Detalle\") y vuelve a tocar IMPORTAR.")
+                fin(null, null)
             }
         }
     }
 
-    private fun confirmar(datos: JSONObject) {
+    /**
+     * Ventana "Buscar egreso" (13 dic 2026), como la de la clave: letra grande y teclado de números.
+     * Jorge escribe el número y toca Buscar (o Enter, o lo lee con la pistola NETUM); la app abre el egreso
+     * en OneView y muestra sola la pregunta "¿Importar este egreso a JAT?".
+     */
+    private fun ventanaBuscar() {
+        val caja = LinearLayout(this)
+        caja.orientation = LinearLayout.VERTICAL
+        caja.setPadding(dp(22), dp(10), dp(22), dp(4))
+        val ayuda = TextView(this).apply {
+            text = "Escribe el número del egreso y toca BUSCAR. La app lo abre en OneView y te pregunta si lo importas."
+            setTextColor(Color.BLACK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); typeface = Typeface.DEFAULT_BOLD
+        }
+        caja.addView(ayuda)
+        val numero = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f); setTextColor(Color.BLACK); typeface = Typeface.DEFAULT_BOLD
+            isSingleLine = true; hint = "Ej.: 1234"; gravity = Gravity.CENTER
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        caja.addView(numero, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        val ultimo = getSharedPreferences("oneview", MODE_PRIVATE).getString("ultimoEgreso", null)
+        if (ultimo != null) caja.addView(TextView(this).apply {
+            text = "Último buscado: $ultimo"; setTextColor(Color.parseColor("#0A1F44")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(6), 0, 0)
+        })
+        val d = AlertDialog.Builder(this).setTitle("Buscar egreso").setView(caja)
+            .setPositiveButton("BUSCAR", null)
+            .setNeutralButton("Ver lista") { _, _ -> web.loadUrl(OneView.EGRESOS) }
+            .setNegativeButton("Cerrar", null)
+            .create()
+        fun buscar() {
+            val n = numero.text.toString().trim()
+            if (n.isEmpty()) { numero.error = "Escribe el número"; return }
+            d.dismiss()
+            empezarBusqueda(n)
+        }
+        numero.setOnEditorActionListener { _, accion, ev ->
+            if (accion == EditorInfo.IME_ACTION_SEARCH || accion == EditorInfo.IME_ACTION_DONE ||
+                (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)) { buscar(); true } else false
+        }
+        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { buscar() } }
+        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        d.show()
+        numero.requestFocus()
+    }
+
+    private fun empezarBusqueda(n: String) {
+        getSharedPreferences("oneview", MODE_PRIVATE).edit().putString("ultimoEgreso", n).apply()
+        buscando = n
+        faseBusqueda = ""
+        elegido = -1
+        vueltaBusqueda++
+        limiteBusqueda = System.currentTimeMillis() + 30000
+        titulo.text = "Buscando egreso $n…"
+        web.loadUrl(OneView.EGRESOS) // la lista desde cero (sin filtros de una búsqueda anterior)
+        val v = vueltaBusqueda
+        web.postDelayed({ pasoBusqueda(v) }, 1500)
+    }
+
+    /** Se repite cada segundo hasta abrir el egreso (también espera si OneView pide la clave). */
+    private fun pasoBusqueda(v: Int) {
+        val n = buscando ?: return
+        if (v != vueltaBusqueda || isFinishing) return
+        fun otraVez(ms: Long = 1000) = web.postDelayed({ pasoBusqueda(v) }, ms)
+        fun noEncontrado(texto: String) {
+            buscando = null
+            titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
+            AlertDialog.Builder(this).setMessage(texto)
+                .setPositiveButton("OTRO NÚMERO") { _, _ -> ventanaBuscar() }
+                .setNegativeButton("Cerrar", null).show()
+        }
+        val vencido = System.currentTimeMillis() > limiteBusqueda
+        if (faseBusqueda == "abrir") {
+            extraer { datos, _ ->
+                if (v != vueltaBusqueda || buscando == null) return@extraer
+                if (datos != null) {
+                    buscando = null
+                    titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
+                    val sec = datos.optJSONObject("meta")?.optString("secuencial") ?: ""
+                    confirmar(datos, if (sec.isNotEmpty() && !OneViewBuscar.mismoNumero(sec, n)) n else null)
+                } else if (!vencido) otraVez()
+                else noEncontrado("Abrí el egreso $n, pero no encontré su lista de productos. Revisa la pantalla y toca IMPORTAR.")
+            }
+            return
+        }
+        web.evaluateJavascript(OneViewBuscar.script(n, faseBusqueda, elegido)) { crudo ->
+            if (v != vueltaBusqueda || buscando == null) return@evaluateJavascript
+            val r = try { JSONObject(JSONArray("[$crudo]").getString(0)) } catch (e: Exception) { JSONObject() }
+            when (r.optString("r")) {
+                "abrir" -> { faseBusqueda = "abrir"; limiteBusqueda = System.currentTimeMillis() + 25000; otraVez(1500) }
+                "buscando" -> { faseBusqueda = "buscado"; otraVez(1800) }
+                "varios" -> {
+                    val filas = r.optJSONArray("filas") ?: JSONArray()
+                    val lista = Array<CharSequence>(filas.length()) { filas.optString(it) }
+                    AlertDialog.Builder(this).setTitle("Hay ${lista.size} egresos con el $n. ¿Cuál?")
+                        .setItems(lista) { _, i -> elegido = i; limiteBusqueda = System.currentTimeMillis() + 20000; otraVez(0) }
+                        .setNegativeButton("Cancelar") { _, _ -> buscando = null }
+                        .setOnCancelListener { buscando = null }
+                        .show()
+                }
+                "sin-enlace" -> noEncontrado("Encontré el egreso $n en la lista, pero no sé cuál botón lo abre. Tócalo tú en la lista y luego IMPORTAR.")
+                else -> if (!vencido) otraVez()
+                    else noEncontrado("No encontré el egreso $n en la lista de OneView.\n\nRevisa el número. Si es de otro mes, búscalo a mano en la lista.")
+            }
+        }
+    }
+
+    private fun confirmar(datos: JSONObject, otroNumero: String? = null) {
         val meta = datos.optJSONObject("meta") ?: JSONObject()
         val productos = datos.optJSONArray("productos")?.length() ?: 0
         val leido = datos.optDouble("totalLeido", 0.0)
@@ -426,8 +554,9 @@ class OneViewActivity : Activity() {
         else "⚠ El egreso dice " + fmt(meta.optDouble("totalDocumento")) + " artículos y se leyeron " + fmt(leido) + ". Revisa antes de verificar."
 
         val t = TextView(this)
-        t.text = "$sec\n$ruta\n$productos productos · ${fmt(leido)} artículos\n\n$linea"
-        t.setTextColor(if (cuadra) Color.BLACK else Color.parseColor("#B00020"))
+        val distinto = if (otroNumero != null) "\n\n⚠ Buscaste el $otroNumero y este egreso es otro. Revisa antes de importar." else ""
+        t.text = "$sec\n$ruta\n$productos productos · ${fmt(leido)} artículos\n\n$linea$distinto"
+        t.setTextColor(if (cuadra && otroNumero == null) Color.BLACK else Color.parseColor("#B00020"))
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         t.typeface = Typeface.DEFAULT_BOLD
         t.setPadding(dp(22), dp(18), dp(22), dp(6))

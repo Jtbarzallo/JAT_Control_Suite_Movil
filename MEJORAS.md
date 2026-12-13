@@ -388,6 +388,21 @@ Jorge ponía usuario y clave en la ventana OneView de la APK y no lo dejaba entr
       botón **Egresos** arriba. "Inicio de OneView" quedó en **Más**.
 - [ ] Prueba del lector de la pantalla de clave: `node android/pruebas/oneview_login.test.js` (con jsdom), 16 casos.
 
+## OneView dentro de la APK: buscar egreso por número (13 dic 2026)
+Pedido de Jorge: que buscar el egreso sea directo, como la ventana de la clave, sin tocar muchos botones.
+- [ ] Ventana **"Buscar egreso"** (letra grande, teclado de números): se abre sola al llegar a la lista de egresos y con
+      el botón dorado **🔍 Egreso** de arriba. Se busca con BUSCAR, con Enter del teclado o leyendo con la pistola NETUM.
+- [ ] La app busca la fila con ese número en la lista (también dentro de marcos; vale escribir solo el final, p. ej.
+      1234 para EGR-001-002-000001234; no confunde fechas, horas ni montos) y toca su enlace. Si no está a la vista,
+      lo escribe en la casilla de búsqueda de OneView (no en las de fecha) y toca Buscar.
+- [ ] **Nunca toca** Anular, Eliminar, Imprimir, Exportar ni Descargar. Si hay dos egresos con el mismo número,
+      pregunta cuál. Si OneView pide la clave, espera a que entre.
+- [ ] Al abrirse el egreso muestra sola la pregunta **"¿Importar este egreso a JAT?"** (aviso en rojo si el egreso
+      abierto no es el número buscado). Recuerda el último número buscado. "Lista de egresos" quedó en **Más**.
+- [ ] Prueba del buscador: `node android/pruebas/oneview_buscar.test.js` (con jsdom), 16 casos.
+- [ ] Falta probar con la lista real de OneView (desde aquí no se puede entrar). Si no encuentra el egreso, pedir a
+      Jorge captura de la lista de egresos.
+
 ## Historial de esta lista
 
 - 2026-11-09: creada. Se agregaron los filtros y el gatillo en Sacar, la lista con filtros
@@ -538,6 +553,9 @@ Jorge ponía usuario y clave en la ventana OneView de la APK y no lo dejaba entr
 - 2026-12-13: **APK — ventana "Entrar a OneView"**: OneView decía "usuario y/o contraseña incorrectos" escribiendo en la
   página dentro de la app. Ahora la app pide usuario y clave en su ventana (letra grande, Mostrar clave, sin cambios del
   teclado), los pone en OneView y toca Iniciar sesión; los guarda cifrados si se marca. 16 pruebas del lector, todas bien.
+- 2026-12-13: **APK — ventana "Buscar egreso"**: escribe el número (o Enter / pistola NETUM) y la app abre el egreso
+  en OneView y pregunta si lo importa. Nunca toca Anular/Eliminar/Imprimir. 16 pruebas del buscador, todas bien.
+  Venta y PC no tienen ventana OneView: sin cambios.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
