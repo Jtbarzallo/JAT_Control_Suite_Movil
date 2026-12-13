@@ -429,6 +429,15 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       BODEGA RICAURTE › REVISION DIGITAL › REVISIONES POR LOCAL. Antes solo quedaba el archivo del último egreso del
       paquete (el guardado en carpeta guarda el egreso abierto). Regla del respaldo: cumplida para el paquete.
       Prueba: `jat_recibir_lote.test.js` revisa los 3 archivos .hat, Backups, Reportes y el respaldo, en Personal y Venta.
+- [ ] **Arreglos tras la prueba real (13 dic, captura de Jorge):** encontró 12+ LISTO, pero ninguno se leyó ("No se abrió
+      la ventanita de Detalles") y no dejaba marcar nada; ventanas gris oscuro con letra roja/negra, ilegibles.
+      - Detalles se lee con **las filas visibles de toda la página** (no tabla por tabla: OneView puede poner encabezado
+        y productos en tablas distintas) y, si no hay tabla, con el texto visible. Si falla, el aviso dice qué vio
+        (p. ej. "1 página(s): 25 filas") para corregirlo.
+      - Resumen **sin casillas**: lista grande y botones **IMPORTAR TODOS (n)** y **REINTENTAR (n)** (vuelve a leer solo
+        los que fallaron, desde la página 1, y junta el resultado).
+      - **Todas** las ventanas de OneView en blanco con letra oscura y botones grandes azul marino.
+      - El paquete siempre empieza en la página 1 y arranca cuando la lista terminó de cargar.
 
 ## Historial de esta lista
 
@@ -588,6 +597,8 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
   reciben el paquete, con candado contra números no reconocidos. 25 + 4 pruebas nuevas, todas bien.
 - 2026-12-13: **Paquete LISTO → carpeta de OneDrive**: cada egreso del paquete escribe su .hat, Backup y Reporte en
   Descargas › JAT Control Suite (OneSync lo sube a OneDrive), más el respaldo total. Personal y Venta, 10 pruebas cada una.
+- 2026-12-13: **Paquete LISTO, tras prueba real**: Detalles se lee por filas visibles (tablas partidas), resumen con
+  IMPORTAR TODOS y REINTENTAR (sin casillas), ventanas blancas legibles, arranca en la página 1. 28 pruebas bien.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,

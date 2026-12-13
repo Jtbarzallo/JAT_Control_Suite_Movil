@@ -6,7 +6,7 @@ const kt = fs.readFileSync(path.join(__dirname, '../app/src/main/java/ec/jat/con
 const lector = fs.readFileSync(path.join(__dirname, '../../oneview/jat-oneview.js'), 'utf8');
 const js = n => kt.split('const val ' + n + ' = """')[1].split('"""')[0];
 const LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), ABRIR = js('ABRIR'), CERRAR = js('CERRAR');
-let fallas = 0;
+let fallas = 0, dom0;
 function ok(c, m) { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallas++; }
 
 const EGRESOS = [
@@ -76,6 +76,9 @@ r = listar(w, { numero: '25086' });
 ok(r.filas.length === 1 && r.filas[0].evento.startsWith('PASA'), 'buscar por número encuentra también los que no dicen LISTO');
 ok(listar(w, { numero: '13' }).filas.length === 0, 'un número que no existe no encuentra nada (no confunde la fecha 12/12)');
 
+r = listar(w, { secs: ['EGR-007-001-101-000007503', 'EGR-001-001-101-000025086'] });
+ok(r.filas.length === 2 && r.filas.map(f => f.sec).join() === 'EGR-007-001-101-000007503,EGR-001-001-101-000025086', 'REINTENTAR: busca solo los que fallaron');
+
 // ---- Detalles
 ok(abrir(w, 'EGR-005-001-101-000008327') === 'ok' && w.toques.join() === 'detalles', 'abre SOLO Detalles (nunca Editar, Eliminar, Imprimir ni Contabilización)');
 let d = leer(w);
@@ -98,6 +101,23 @@ ok(leer(w).ok === true, 'cuando llegan los productos, los lee');
 // la tabla de la lista no se confunde con productos (el secuencial parece un código)
 w = pagina(EGRESOS);
 ok(leer(w).ok === false, 'sin ventanita abierta, la lista de egresos no se lee como productos');
+
+// ---- OneView real puede variar: encabezado y productos en tablas distintas, o una ventanita oculta por cada fila
+dom0 = new JSDOM(`<table><tr><th>Secuencial</th></tr></table>
+  <div id=a style="display:none"><table><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr>
+    <tr><td>999999999999</td><td>OCULTO</td><td>UNIDAD</td><td>X</td><td>9.00</td></tr></table></div>
+  <div id=b><div>Concepto</div><div>PEDIDO LOCAL</div><div>Observaciones</div>
+    <table><thead><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr></thead></table>
+    <table><tbody><tr><td>059320241123</td><td>PARLANTE</td><td>UNIDAD</td><td>RICAURTE</td><td>2.00</td></tr></tbody></table>
+    <table><tr><td>No. artículos</td></tr><tr><td>2.00</td></tr></table></div>`, { runScripts: 'dangerously' });
+dom0.window.Element.prototype.getClientRects = function () {
+  for (let e = this; e; e = e.parentElement) if (e.style && e.style.display === 'none') return [];
+  return [1];
+};
+d = leer(dom0.window);
+ok(d.ok && d.productos.length === 1 && d.productos[0].producto === 'PARLANTE' && d.totalDocumento === 2,
+  'encabezado y productos en tablas separadas: lee solo la ventanita visible (no la oculta)');
+ok(d.concepto === 'PEDIDO LOCAL', 'concepto de la ventanita visible');
 
 // ---- páginas y sesión
 w = pagina(EGRESOS);

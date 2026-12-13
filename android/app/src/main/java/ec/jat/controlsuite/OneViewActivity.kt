@@ -66,6 +66,7 @@ class OneViewActivity : Activity() {
     private var limiteBusqueda = 0L
     private var vueltaBusqueda = 0
     private var lote: LoteOneView? = null   // "Todos los LISTO" o búsqueda por número en la lista
+    private var loteEsperaLista = false     // arranca cuando termina de cargar la lista (página 1)
 
     private val azul = Color.parseColor("#0A1F44")
     private val oro = Color.parseColor("#C9A227")
@@ -168,6 +169,10 @@ class OneViewActivity : Activity() {
                 carga.visibility = View.GONE
                 titulo.text = buscando?.let { "Buscando egreso $it…" } ?: view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
                 cargas++
+                if (loteEsperaLista && (url ?: "").contains("ListaEgresos")) {
+                    loteEsperaLista = false
+                    web.postDelayed({ lote?.empezar() }, 600)
+                }
                 if (esOneView(url)) {
                     if (pedirNumero && buscando == null && (url ?: "").contains("ListaEgresos")) {
                         pedirNumero = false
@@ -194,18 +199,18 @@ class OneViewActivity : Activity() {
 
             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
                 val r = result ?: return false
-                AlertDialog.Builder(this@OneViewActivity).setMessage(message ?: "")
+                dialogo().setMessage(message ?: "")
                     .setPositiveButton("Aceptar") { _, _ -> r.confirm() }
-                    .setOnCancelListener { r.confirm() }.show()
+                    .setOnCancelListener { r.confirm() }.mostrar()
                 return true
             }
 
             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
                 val r = result ?: return false
-                AlertDialog.Builder(this@OneViewActivity).setMessage(message ?: "")
+                dialogo().setMessage(message ?: "")
                     .setPositiveButton("Aceptar") { _, _ -> r.confirm() }
                     .setNegativeButton("Cancelar") { _, _ -> r.cancel() }
-                    .setOnCancelListener { r.cancel() }.show()
+                    .setOnCancelListener { r.cancel() }.mostrar()
                 return true
             }
         }
@@ -322,7 +327,7 @@ class OneViewActivity : Activity() {
         caja.addView(guardar)
         if (usuarioInicial.isNotEmpty()) clave.requestFocus()
 
-        val d = AlertDialog.Builder(this).setTitle("Entrar a OneView").setView(caja)
+        val d = dialogo().setTitle("Entrar a OneView").setView(caja)
             .setPositiveButton("ENTRAR", null)
             .setNegativeButton("Escribir en la página", null)
             .setOnDismissListener { ventanaAbierta = false }
@@ -338,7 +343,7 @@ class OneViewActivity : Activity() {
                 entrar(Clave.Datos(u, c), guardar.isChecked)
             }
         }
-        d.show()
+        d.mostrar()
     }
 
     private fun entrar(datos: Clave.Datos, guardarlos: Boolean) {
@@ -363,27 +368,27 @@ class OneViewActivity : Activity() {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         t.typeface = Typeface.DEFAULT_BOLD
         t.setPadding(dp(22), dp(18), dp(22), dp(6))
-        AlertDialog.Builder(this).setView(t)
+        dialogo().setView(t)
             .setPositiveButton("GUARDAR") { _, _ ->
                 if (!Clave.guardar(this, d)) aviso("No se pudo guardar la clave en este teléfono.")
             }
             .setNegativeButton("Ahora no", null)
-            .show()
+            .mostrar()
     }
 
     private fun opciones() {
         val usuario = Clave.leer(this)?.usuario
         val items = mutableListOf("Inicio de OneView", "Lista de egresos")
         if (usuario != null) items.add("Borrar usuario y clave guardados ($usuario)")
-        AlertDialog.Builder(this).setTitle("OneView")
+        dialogo().setTitle("OneView")
             .setItems(items.toTypedArray()) { _, i ->
                 if (i == 0) web.loadUrl(OneView.INICIO)
                 else if (i == 1) web.loadUrl(OneView.EGRESOS)
-                else AlertDialog.Builder(this).setMessage("¿Borrar el usuario y la clave guardados de OneView?")
+                else dialogo().setMessage("¿Borrar el usuario y la clave guardados de OneView?")
                     .setPositiveButton("BORRAR") { _, _ -> Clave.borrar(this); aviso("Listo. La próxima vez tendrás que escribirlos.") }
-                    .setNegativeButton("Cancelar", null).show()
+                    .setNegativeButton("Cancelar", null).mostrar()
             }
-            .setNegativeButton("Cerrar", null).show()
+            .setNegativeButton("Cerrar", null).mostrar()
     }
 
     /** Lo llama la pantalla de OneView cuando Jorge toca Ingresar. Solo se acepta desde OneView. */
@@ -402,6 +407,19 @@ class OneViewActivity : Activity() {
         ""
     }
 
+    /** 13 dic 2026: todas las ventanas en blanco con letra oscura (antes salían gris oscuro y no se leían). */
+    private fun dialogo() = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+
+    private fun AlertDialog.Builder.mostrar(): AlertDialog = create().also { it.mostrar() }
+
+    /** Muestra la ventana con los botones grandes, en negrita y azul marino. */
+    private fun AlertDialog.mostrar() {
+        show()
+        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { b ->
+            getButton(b)?.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); typeface = Typeface.DEFAULT_BOLD; setTextColor(azul) }
+        }
+    }
+
     private fun aviso(texto: String) {
         val t = TextView(this)
         t.text = texto
@@ -409,7 +427,7 @@ class OneViewActivity : Activity() {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         t.typeface = Typeface.DEFAULT_BOLD
         t.setPadding(dp(22), dp(18), dp(22), dp(6))
-        AlertDialog.Builder(this).setView(t).setPositiveButton("Entendido", null).show()
+        dialogo().setView(t).setPositiveButton("Entendido", null).mostrar()
     }
 
     private fun importar() {
@@ -466,7 +484,7 @@ class OneViewActivity : Activity() {
             text = "Último buscado: $ultimo"; setTextColor(Color.parseColor("#0A1F44")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(6), 0, 0)
         })
-        val d = AlertDialog.Builder(this).setTitle("Buscar egreso").setView(caja)
+        val d = dialogo().setTitle("Buscar egreso").setView(caja)
             .setPositiveButton("BUSCAR", null)
             .setNeutralButton("Ver lista") { _, _ -> web.loadUrl(OneView.EGRESOS) }
             .setNegativeButton("Cerrar", null)
@@ -483,7 +501,7 @@ class OneViewActivity : Activity() {
         }
         d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { buscar() } }
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        d.show()
+        d.mostrar()
         numero.requestFocus()
     }
 
@@ -521,10 +539,10 @@ class OneViewActivity : Activity() {
                             val f = buenos[i].first
                             f.optString("sec") + "\n" + f.optString("origen") + " → " + f.optString("destino")
                         }
-                        AlertDialog.Builder(this).setTitle("Hay ${buenos.size} egresos con el $n. ¿Cuál?")
+                        dialogo().setTitle("Hay ${buenos.size} egresos con el $n. ¿Cuál?")
                             .setItems(textos) { _, i -> terminarBusqueda(buenos[i].second) }
                             .setNegativeButton("Cancelar") { _, _ -> buscando = null }
-                            .setOnCancelListener { buscando = null }.show()
+                            .setOnCancelListener { buscando = null }.mostrar()
                     }
                     r.leidos.isNotEmpty() -> noEncontrado("Encontré el egreso $n, pero: ${r.leidos[0].error}.")
                     r.hallado && !segunda -> web.evaluateJavascript(OneViewBuscar.script(n, "casilla")) { crudo ->
@@ -553,9 +571,9 @@ class OneViewActivity : Activity() {
     private fun noEncontrado(texto: String) {
         buscando = null
         titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
-        AlertDialog.Builder(this).setMessage(texto)
+        dialogo().setMessage(texto)
             .setPositiveButton("OTRO NÚMERO") { _, _ -> ventanaBuscar() }
-            .setNegativeButton("Cerrar", null).show()
+            .setNegativeButton("Cerrar", null).mostrar()
     }
 
     /** Se repite cada segundo hasta abrir el egreso (también espera si OneView pide la clave). */
@@ -586,11 +604,11 @@ class OneViewActivity : Activity() {
                 "varios" -> {
                     val filas = r.optJSONArray("filas") ?: JSONArray()
                     val lista = Array<CharSequence>(filas.length()) { filas.optString(it) }
-                    AlertDialog.Builder(this).setTitle("Hay ${lista.size} egresos con el $n. ¿Cuál?")
+                    dialogo().setTitle("Hay ${lista.size} egresos con el $n. ¿Cuál?")
                         .setItems(lista) { _, i -> elegido = i; limiteBusqueda = System.currentTimeMillis() + 20000; otraVez(0) }
                         .setNegativeButton("Cancelar") { _, _ -> buscando = null }
                         .setOnCancelListener { buscando = null }
-                        .show()
+                        .mostrar()
                 }
                 "sin-enlace" -> noEncontrado("Encontré el egreso $n en la lista, pero no sé cuál botón lo abre. Tócalo tú en la lista y luego IMPORTAR.")
                 else -> if (!vencido) otraVez()
@@ -603,7 +621,8 @@ class OneViewActivity : Activity() {
      * 📦 Traer todos los LISTO (13 dic 2026): recorre la lista de egresos (hasta 6 páginas, para cuando una página
      * ya no trae ninguno LISTO), abre Detalles de cada uno y al final muestra la lista con casillas para importar.
      */
-    private fun traerListos() {
+    private fun traerListos(filtro: JSONObject = JSONObject().put("evento", "LISTO"),
+                            alTerminar: ((LoteOneView.Resultado) -> Unit)? = null) {
         if (lote != null) return
         buscando = null
         vueltaBusqueda++
@@ -613,86 +632,85 @@ class OneViewActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(22), dp(18), dp(22), dp(6))
         }
-        val espera = AlertDialog.Builder(this).setTitle("📦 Traer todos los LISTO").setView(texto)
+        val espera = dialogo().setTitle("📦 Traer todos los LISTO").setView(texto)
             .setCancelable(false)
             .setNegativeButton("DETENER") { _, _ -> lote?.detener() }
-            .show()
-        if (!(web.url ?: "").contains("ListaEgresos")) web.loadUrl(OneView.EGRESOS)
-        lote = LoteOneView(web, lector(), JSONObject().put("evento", "LISTO"), MAX_PAGINAS_LISTOS,
+            .mostrar()
+        web.loadUrl(OneView.EGRESOS) // siempre desde la página 1
+        lote = LoteOneView(web, lector(), filtro, MAX_PAGINAS_LISTOS,
             alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
             progreso = { texto.text = it },
             fin = { r ->
                 lote = null
+                loteEsperaLista = false
                 try { espera.dismiss() } catch (e: Exception) { }
                 when {
+                    alTerminar != null -> alTerminar(r)
                     r.leidos.isNotEmpty() -> resumenLote(r)
                     r.error != null -> aviso(r.error)
                     !r.detenido -> aviso("No hay egresos que digan LISTO en la lista de OneView.")
                 }
             })
-        web.postDelayed({ lote?.empezar() }, if ((web.url ?: "").contains("ListaEgresos")) 0L else 1500L)
+        loteEsperaLista = true
+        // por si la lista no termina de cargar: arranca igual y avisa si no la encuentra
+        web.postDelayed({ if (loteEsperaLista) { loteEsperaLista = false; lote?.empezar() } }, 30000L)
     }
 
+    /**
+     * Resumen del paquete (13 dic 2026, simplificado): lista en letra grande y dos botones, sin casillas.
+     * IMPORTAR TODOS trae los que se leyeron bien; REINTENTAR vuelve a leer solo los que fallaron.
+     */
     private fun resumenLote(r: LoteOneView.Resultado) {
+        val buenos = r.leidos.filter { it.datos != null }
+        val malos = r.leidos.filter { it.datos == null }
+        val rojo = Color.parseColor("#B00020")
         val caja = LinearLayout(this)
         caja.orientation = LinearLayout.VERTICAL
-        caja.setPadding(dp(16), dp(8), dp(16), dp(8))
-        val fmt = { n: Double -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }
-        if (r.detenido) caja.addView(TextView(this).apply {
-            text = "Lo detuviste: estos son los que alcancé a leer."; setTextColor(Color.parseColor("#B00020"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f); typeface = Typeface.DEFAULT_BOLD
+        caja.setPadding(dp(20), dp(8), dp(20), dp(8))
+        fun linea(t: String, color: Int, tam: Float = 18f) = caja.addView(TextView(this).apply {
+            text = t; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, tam); typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(8))
         })
-        val casillas = mutableListOf<Pair<CheckBox, JSONObject>>()
-        r.leidos.forEach { l ->
-            val f = l.fila
-            val datos = l.datos
-            val cb = CheckBox(this)
-            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            cb.typeface = Typeface.DEFAULT_BOLD
-            cb.setPadding(0, dp(8), 0, dp(8))
-            val cab = f.optString("sec") + "\n" + f.optString("origen") + " → " + f.optString("destino")
-            if (datos == null) {
-                cb.text = "$cab\n✖ ${l.error}"
-                cb.isEnabled = false
-                cb.setTextColor(Color.parseColor("#B00020"))
-            } else {
-                val meta = datos.optJSONObject("meta") ?: JSONObject()
-                val prods = datos.optJSONArray("productos")?.length() ?: 0
-                val leido = datos.optDouble("totalLeido", 0.0)
-                val cuadra = !meta.has("totalDocumento") || Math.abs(meta.optDouble("totalDocumento") - leido) < 0.001
-                val nota = when {
-                    !cuadra -> "\n⚠ Dice ${fmt(meta.optDouble("totalDocumento"))} artículos y se leyeron ${fmt(leido)}"
-                    meta.has("aviso") -> "\n⚠ " + meta.optString("aviso")
-                    else -> " ✔"
-                }
-                cb.text = "$cab\n$prods productos · ${fmt(leido)} artículos$nota"
-                cb.setTextColor(if (nota == " ✔") Color.BLACK else Color.parseColor("#B00020"))
-                cb.isChecked = true
-                casillas.add(cb to datos)
-            }
-            caja.addView(cb)
+        if (r.detenido) linea("Lo detuviste: estos son los que alcancé a leer.", rojo)
+        buenos.forEach { l ->
+            val d = l.datos ?: return@forEach
+            val meta = d.optJSONObject("meta") ?: JSONObject()
+            val leido = d.optDouble("totalLeido", 0.0)
+            val cuadra = !meta.has("totalDocumento") || Math.abs(meta.optDouble("totalDocumento") - leido) < 0.001
+            val nota = if (cuadra) "✔ ${numeroCorto(leido)} artículos" else "⚠ Dice ${numeroCorto(meta.optDouble("totalDocumento"))} y se leyeron ${numeroCorto(leido)}"
+            linea("${l.fila.optString("sec")}\n${l.fila.optString("origen")} → ${l.fila.optString("destino")}\n$nota", if (cuadra) Color.BLACK else rojo)
         }
+        if (malos.isNotEmpty()) linea("No se pudieron leer (${malos.size}):", rojo, 19f)
+        malos.forEach { l -> linea("${l.fila.optString("sec")}\n${l.fila.optString("origen")} → ${l.fila.optString("destino")}\n✖ ${l.error}", rojo) }
         val scroll = ScrollView(this)
         scroll.addView(caja)
-        val d = AlertDialog.Builder(this)
-            .setTitle("${casillas.size} egreso(s) LISTO leídos")
-            .setView(scroll)
-            .setPositiveButton("IMPORTAR", null)
-            .setNegativeButton("Cancelar", null)
-            .create()
-        d.setOnShowListener {
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val elegidos = JSONArray()
-                casillas.filter { it.first.isChecked }.forEach { elegidos.put(it.second) }
-                if (elegidos.length() == 0) { aviso("Marca al menos un egreso."); return@setOnClickListener }
-                d.dismiss()
-                OneView.guardar(JSONObject().put("jatOneViewLote", 1).put("egresos", elegidos).toString())
-                setResult(RESULT_OK)
-                finish()
-            }
+        val b = dialogo().setTitle("Leídos ${buenos.size} de ${r.leidos.size}").setView(scroll)
+        if (buenos.isNotEmpty()) b.setPositiveButton("IMPORTAR TODOS (${buenos.size})") { _, _ ->
+            val lista = JSONArray()
+            buenos.forEach { l -> l.datos?.let { lista.put(it) } }
+            OneView.guardar(JSONObject().put("jatOneViewLote", 1).put("egresos", lista).toString())
+            setResult(RESULT_OK)
+            finish()
         }
-        d.show()
+        if (malos.isNotEmpty()) b.setNeutralButton("REINTENTAR (${malos.size})") { _, _ -> reintentar(r) }
+        b.setNegativeButton("Cancelar", null).mostrar()
     }
+
+    /** Vuelve a leer solo los que fallaron y junta el resultado con los que ya estaban bien. */
+    private fun reintentar(anterior: LoteOneView.Resultado) {
+        val secs = JSONArray()
+        anterior.leidos.filter { it.datos == null }.forEach { secs.put(it.fila.optString("sec")) }
+        traerListos(JSONObject().put("secs", secs)) { nuevo ->
+            val juntos = LinkedHashMap<String, LoteOneView.Leido>()
+            (anterior.leidos + nuevo.leidos).forEach { l ->
+                val sec = l.fila.optString("sec")
+                if (l.datos != null || juntos[sec]?.datos == null) juntos[sec] = l
+            }
+            resumenLote(LoteOneView.Resultado(juntos.values.toList(), true, null, nuevo.detenido))
+        }
+    }
+
+    private fun numeroCorto(n: Double) = if (n % 1.0 == 0.0) n.toLong().toString() else n.toString()
 
     private fun confirmar(datos: JSONObject, otroNumero: String? = null) {
         val meta = datos.optJSONObject("meta") ?: JSONObject()
@@ -713,7 +731,7 @@ class OneViewActivity : Activity() {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         t.typeface = Typeface.DEFAULT_BOLD
         t.setPadding(dp(22), dp(18), dp(22), dp(6))
-        AlertDialog.Builder(this)
+        dialogo()
             .setTitle("¿Importar este egreso a JAT?")
             .setView(t)
             .setPositiveButton("IMPORTAR") { _, _ ->
@@ -722,7 +740,7 @@ class OneViewActivity : Activity() {
                 finish()
             }
             .setNegativeButton("Cancelar", null)
-            .show()
+            .mostrar()
     }
 
     companion object {

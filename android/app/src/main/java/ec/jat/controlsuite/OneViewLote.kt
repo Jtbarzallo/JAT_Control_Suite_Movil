@@ -13,7 +13,7 @@ import org.json.JSONObject
  */
 object OneViewLoteJS {
 
-    /** Lee la página de la lista. filtro = {"evento":"LISTO"} o {"numero":"8327"}. */
+    /** Lee la página de la lista. filtro = {"evento":"LISTO"}, {"numero":"8327"} o {"secs":[…]} (reintentar). */
     const val LISTAR = """
 (function(f){
   function docs(w, l){
@@ -66,7 +66,7 @@ object OneViewLoteJS {
         todas++;
         if (!primera) primera = sec;
         var ev = limpio(c[ix.evento].textContent).toUpperCase();
-        var ok = f.numero ? esNumero(sec) : ev === String(f.evento || '').toUpperCase();
+        var ok = f.secs ? f.secs.indexOf(sec) >= 0 : f.numero ? esNumero(sec) : ev === String(f.evento || '').toUpperCase();
         if (!ok) continue;
         var det = false, ls = tr.querySelectorAll('a,button,input[type=button],span[onclick]');
         for (var q = 0; q < ls.length; q++) if (/detalle/i.test(limpio(ls[q].textContent || ls[q].value))) det = true;
@@ -255,7 +255,8 @@ class LoteOneView(
                     js(OneViewLoteJS.CERRAR) { luego(700) { procesar(filas, i + 1, hayMas) } }
                 }
                 pasado > ESPERA_DETALLE -> {
-                    leidos[sec] = Leido(fila, null, "No se abrió la ventanita de Detalles")
+                    val diag = d.optString("diag").ifEmpty { "sin respuesta" }
+                    leidos[sec] = Leido(fila, null, "No se pudo leer Detalles ($diag)")
                     js(OneViewLoteJS.CERRAR) { luego(700) { procesar(filas, i + 1, hayMas) } }
                 }
                 else -> luego(PASO) { esperarDetalle(filas, i, hayMas, desde) }
@@ -288,8 +289,12 @@ class LoteOneView(
 
     private fun otraPagina(hayMas: Boolean) {
         val buscarNumero = filtro.has("numero")
-        val seguir = hayMas && paginas < maxPaginas &&
-            (if (buscarNumero) leidos.isEmpty() else (listosPagina > 0 || paginas < MIN_PAGINAS))
+        val faltan = filtro.optJSONArray("secs")?.let { leidos.size < it.length() }
+        val seguir = hayMas && paginas < maxPaginas && when {
+            faltan != null -> faltan
+            buscarNumero -> leidos.isEmpty()
+            else -> listosPagina > 0 || paginas < MIN_PAGINAS
+        }
         if (!seguir) { terminar(null); return }
         progreso("Pasando a la página siguiente…")
         js(OneViewLoteJS.SIGUIENTE) { r ->
