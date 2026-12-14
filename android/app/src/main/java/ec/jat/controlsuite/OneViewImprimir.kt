@@ -27,10 +27,12 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
     private var fin: ((Captura) -> Unit)? = null
     private var hija: WebView? = null
     private var vuelta = 0
+    private var leyendo = false
 
     /** Empieza a esperar lo que abra "Imprimir" (el clic lo hace quien llama, justo después). */
     fun esperar(listo: (Captura) -> Unit) {
         cerrarHija()
+        leyendo = false
         fin = listo
         web.settings.setSupportMultipleWindows(true)
         val v = ++vuelta
@@ -88,20 +90,35 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
         return true
     }
 
-    /** Página de impresión: se lee el egreso; si trae el PDF incrustado, se descarga el PDF. */
-    private fun leerPagina(h: WebView, url: String, despues: () -> Unit = {}) {
+    /**
+     * Página de impresión: se lee el egreso; si trae el PDF incrustado, se descarga el PDF.
+     * 13 dic 2026: se reintenta unos segundos (la página de Imprimir de OneView puede terminar de armarse después
+     * de "cargar"), y si no se puede, el aviso dice qué había en la página.
+     */
+    private fun leerPagina(h: WebView, url: String, despues: () -> Unit = {}, intento: Int = 0) {
+        if (intento == 0) { if (leyendo) return; leyendo = true }
+        val v = vuelta
         val js = "(function(){try{window.__JAT_SOLO_EXTRAER=true;\n$lector\n;var r=window.JATOneViewExtraer();" +
-            "var e=document.querySelector('embed[src],iframe[src],object[data]');" +
-            "r.pdf=e?(e.src||e.data||''):'';return JSON.stringify(r);}catch(x){return JSON.stringify({ok:false,error:String(x)});}})()"
+            "var e=document.querySelector('embed[src],iframe[src],object[data]');r.pdf=e?(e.src||e.data||''):'';" +
+            "var b=document.body;r.vi=(document.title||'')+' | '+document.querySelectorAll('tr').length+' filas, '+" +
+            "document.querySelectorAll('iframe,frame').length+' marcos | '+String(b?(b.innerText||b.textContent):'').replace(/\\s+/g,' ').slice(0,160);" +
+            "return JSON.stringify(r);}catch(x){return JSON.stringify({ok:false,error:String(x)});}})()"
         h.evaluateJavascript(js) { crudo ->
+            if (v != vuelta) return@evaluateJavascript
             val r = try { JSONObject(JSONArray("[$crudo]").getString(0)) } catch (e: Exception) { JSONObject() }
             val pdf = r.optString("pdf")
+            val listo = r.optBoolean("ok") || pdf.startsWith("http") || url.lowercase().contains("pdf")
+            if (!listo && intento < REINTENTOS) {
+                ui.postDelayed({ if (v == vuelta) leerPagina(h, url, despues, intento + 1) }, 700)
+                return@evaluateJavascript
+            }
             despues()
             when {
                 r.optBoolean("ok") -> entregar(Captura(r.optJSONObject("datos"), null, null))
                 pdf.startsWith("http") -> descargar(pdf)
-                url.lowercase().contains(".pdf") || url.lowercase().contains("pdf") -> descargar(url)
-                else -> entregar(Captura(null, null, "Imprimir abrió una página sin egreso: " + url.take(120)))
+                url.lowercase().contains("pdf") -> descargar(url)
+                else -> entregar(Captura(null, null, "Imprimir abrió una página que no pude leer.\nSe veía: " +
+                    r.optString("vi").ifEmpty { r.optString("error") } + "\nDirección: " + url.take(90)))
             }
         }
     }
@@ -130,5 +147,6 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
 
     companion object {
         const val ESPERA_S = 25
+        const val REINTENTOS = 12
     }
 }

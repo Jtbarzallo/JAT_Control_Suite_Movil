@@ -460,6 +460,11 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       - Se quitó todo lo de Detalles (ABRIR, CERRAR, JATOneViewDetalle): código más corto.
       - Pruebas: `oneview_lote.test.js` (27) y `jat_recibir_lote.test.js` (14, con 2 PDF de prueba reales en
         `android/pruebas/pdf/` leídos con pdf.js), en Personal y Venta.
+- [ ] **v1.0.37 (13 dic, capturas 19:21-19:22):** Imprimir de OneView abre una **página** (miu284.do) con el egreso
+      completo (Información general + Detalle + No. artículos) y lanza la impresora; en Chrome, al quitar la impresora,
+      se ve el egreso. La app llegaba a esa página pero no la leía ("página sin egreso"). Ahora la lee varias veces
+      durante unos segundos (la página puede terminar de armarse después de cargar) y, si aun así no puede, el aviso
+      dice qué se veía (título, filas, marcos y el comienzo del texto) para corregirlo a la primera.
 
 ## Historial de esta lista
 
