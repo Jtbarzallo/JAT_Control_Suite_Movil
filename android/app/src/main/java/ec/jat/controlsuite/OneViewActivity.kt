@@ -152,6 +152,7 @@ class OneViewActivity : Activity() {
         s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
         s.saveFormData = false
         web.addJavascriptInterface(PuenteClave(), "JATClave")
+        impresora.prepararVentana(web) // v1.0.42: el "imprimir" de OneView abre la ventana de impresión del teléfono
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
         cookies.setAcceptThirdPartyCookies(web, true)
@@ -165,6 +166,7 @@ class OneViewActivity : Activity() {
                 carga.visibility = View.GONE
                 titulo.text = buscando?.let { "Buscando egreso $it…" } ?: view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
                 cargas++
+                impresora.atraparImprimirTarde(web)
                 if (url != null && impresora.paginaCargada(url)) return // página de "Imprimir" del paquete: se lee
                 if (loteEsperaLista && (url ?: "").contains("ListaEgresos")) {
                     loteEsperaLista = false

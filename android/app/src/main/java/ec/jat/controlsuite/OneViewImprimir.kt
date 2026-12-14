@@ -6,13 +6,19 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.print.PdfSilencioso
+import android.print.PrintManager
+import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -24,6 +30,13 @@ import java.net.URL
  * Antes la app mandaba esa ventana en blanco a Chrome y se perdía. Ahora la ventana nueva se abre DENTRO de la app,
  * encima de OneView: en el paquete se lee y se cierra sola; si Jorge toca Imprimir a mano, la ve y la cierra con Atrás.
  * Si alguna vez OneView entrega un PDF (descarga), se descarga con la misma sesión.
+ * v1.0.42 (14 dic, idea de Jorge, captura 09:22 "Session Expired"): Imprimir no muestra el documento directo, abre la
+ * VENTANA DE IMPRESIÓN (window.print) y ahí se elige guardar como PDF o imprimir. Antes la app no atendía ese pedido
+ * y daba por perdido el egreso al primer "Session Expired". Ahora:
+ *  - el pedido de imprimir de OneView se atrapa desde que empieza la página (en la ventana nueva y en la de OneView);
+ *  - a mano: se abre la ventana de impresión del teléfono (Guardar como PDF o la impresora, como en Chrome);
+ *  - en el paquete: ese pedido es la señal de que el egreso ya está listo: se lee y se guarda el PDF solo;
+ *  - un "Session Expired" en la ventana nueva ya no corta: se espera unos segundos más por si OneView sigue cargando.
  */
 class OneViewImprimir(
     private val web: WebView,
@@ -40,6 +53,8 @@ class OneViewImprimir(
     private var vuelta = 0
     private var leyendo = false
     private var hija: WebView? = null
+    private var expiradaVista = false      // la ventana nueva mostró "Session Expired" (puede ser solo de paso)
+    private var pidioImprimir = false      // OneView ya pidió la ventana de impresión en esta vuelta
 
     val hijaAbierta get() = hija != null
 
@@ -47,9 +62,15 @@ class OneViewImprimir(
     fun esperar(listo: (Captura) -> Unit) {
         cerrarHija()
         leyendo = false
+        expiradaVista = false
+        pidioImprimir = false
         fin = listo
         val v = ++vuelta
-        ui.postDelayed({ if (v == vuelta) entregar(Captura(null, null, "Imprimir no abrió nada en $ESPERA_S s")) }, ESPERA_S * 1000L)
+        ui.postDelayed({
+            if (v != vuelta) return@postDelayed
+            if (expiradaVista) entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true))
+            else entregar(Captura(null, null, "Imprimir no abrió nada en $ESPERA_S s"))
+        }, ESPERA_S * 1000L)
     }
 
     fun cancelar(motivo: String) { if (fin != null) entregar(Captura(null, null, motivo)) }
@@ -89,9 +110,15 @@ class OneViewImprimir(
         s.allowFileAccess = false
         s.userAgentString = web.settings.userAgentString
         CookieManager.getInstance().setAcceptThirdPartyCookies(h, true)
+        prepararVentana(h)
         h.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = afuera(request?.url)
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                leyendo = false // página nueva (p. ej. después de "Procesando"): se vuelve a leer
+                atraparImprimirTarde(h)
+            }
             override fun onPageFinished(view: WebView?, url: String?) {
+                atraparImprimirTarde(h)
                 if (fin != null && url != null && url != "about:blank") leerPagina(h, url, 0)
             }
         }
@@ -103,6 +130,66 @@ class OneViewImprimir(
         transporte.webView = h
         msg.sendToTarget()
         return true
+    }
+
+    /**
+     * Prepara una ventana (la de OneView o la nueva de Imprimir) para atrapar window.print():
+     * en vez de no hacer nada (así es dentro de las apps), avisa a la app. Se pone antes de que cargue la página.
+     */
+    @SuppressLint("JavascriptInterface")
+    fun prepararVentana(w: WebView) {
+        w.addJavascriptInterface(PuenteImprimir(w), "JATImpresora")
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                WebViewCompat.addDocumentStartJavaScript(w, ATRAPAR_PRINT, setOf("*"))
+        } catch (e: Exception) { }
+    }
+
+    /** Por si el teléfono no deja poner el script al empezar la página: se pone también al cargar. */
+    fun atraparImprimirTarde(w: WebView) {
+        try { w.evaluateJavascript(ATRAPAR_PRINT, null) } catch (e: Exception) { }
+    }
+
+    private inner class PuenteImprimir(private val w: WebView) {
+        @JavascriptInterface
+        fun imprimir() { ui.post { pedidoDeImprimir(w) } }
+    }
+
+    /** OneView pidió la ventana de impresión (lo que en Chrome sale al tocar Imprimir). */
+    private fun pedidoDeImprimir(w: WebView) {
+        if (fin == null) { ventanaDeImpresion(w); return } // a mano: Guardar como PDF o imprimir, lo elige Jorge
+        if (pidioImprimir) return
+        pidioImprimir = true
+        if (!leyendo) leerPagina(w, w.url ?: "", 0, trasImprimir = true) // si ya se está leyendo, esa lectura sigue
+    }
+
+    /** La ventana de impresión del teléfono, con la página tal como OneView la quiere imprimir. */
+    private fun ventanaDeImpresion(w: WebView) {
+        try {
+            val gestor = w.context.getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager
+            val nombre = (w.title ?: "").ifBlank { "Egreso OneView" }
+            gestor.print(nombre, w.createPrintDocumentAdapter(nombre), null)
+        } catch (e: Exception) { }
+    }
+
+    /** Guarda en PDF (sin mostrar nada) lo que imprimiría esa ventana; si no se puede, sigue sin PDF. */
+    private fun conPdf(w: WebView, datos: JSONObject?, siNada: String) {
+        val v = vuelta
+        val archivo = File(w.context.cacheDir, "oneview_imprimir.pdf")
+        var listo = false
+        val seguir: (ByteArray?) -> Unit = seguir@{ pdf ->
+            if (listo || v != vuelta) return@seguir
+            listo = true
+            if (datos == null && pdf == null) entregar(Captura(null, null, siNada))
+            else entregar(Captura(datos, pdf, null))
+        }
+        ui.postDelayed({ seguir(null) }, ESPERA_PDF_MS) // si el PDF se demora, se sigue con lo leído
+        try {
+            PdfSilencioso.generar(w.createPrintDocumentAdapter("egreso"), archivo) { ok ->
+                val bytes = if (ok) try { archivo.readBytes().takeIf { it.size > 4 && String(it, 0, 4, Charsets.ISO_8859_1) == "%PDF" } } catch (e: Exception) { null } else null
+                ui.post { seguir(bytes) }
+            }
+        } catch (e: Throwable) { seguir(null) }
     }
 
     /** Solo http/https/about/blob/data se quedan dentro; lo demás (whatsapp, mailto…) se abre afuera. */
@@ -127,8 +214,13 @@ class OneViewImprimir(
         return true
     }
 
-    /** Lee el egreso de la página; se reintenta unos segundos por si la página termina de armarse después. */
-    private fun leerPagina(w: WebView, url: String, intento: Int) {
+    /**
+     * Lee el egreso de la página; se reintenta unos segundos por si la página termina de armarse después.
+     * v1.0.42: un "Session Expired" en la ventana nueva puede ser solo de paso (OneView aún "Procesando"): se anota
+     * y se sigue esperando la página buena o el pedido de imprimir; si no llega, se avisa al acabar la espera.
+     * En la ventana de OneView (sin ventana nueva) sí se avisa al instante, como antes.
+     */
+    private fun leerPagina(w: WebView, url: String, intento: Int, trasImprimir: Boolean = false) {
         if (intento == 0) { if (leyendo) return; leyendo = true }
         val v = vuelta
         val js = "(function(){try{window.__JAT_SOLO_EXTRAER=true;\n$lector\n;var r=window.JATOneViewExtraer();" +
@@ -138,12 +230,21 @@ class OneViewImprimir(
         w.evaluateJavascript(js) { crudo ->
             if (v != vuelta) return@evaluateJavascript
             val r = try { JSONObject(JSONArray("[$crudo]").getString(0)) } catch (e: Exception) { JSONObject() }
+            val vio = r.optString("vi").ifEmpty { r.optString("error") }
             when {
-                r.optBoolean("ok") -> entregar(Captura(r.optJSONObject("datos"), null, null))
-                expirada(r.optString("vi")) -> entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true))
-                intento < REINTENTOS -> ui.postDelayed({ if (v == vuelta) leerPagina(w, url, intento + 1) }, 700)
+                r.optBoolean("ok") -> { leyendo = true; conPdf(w, r.optJSONObject("datos"), "") }
+                expirada(vio) && w !== hija -> entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true))
+                expirada(vio) -> { // de paso: se espera la página siguiente o el pedido de imprimir
+                    leyendo = false
+                    if (!expiradaVista) {
+                        expiradaVista = true
+                        ui.postDelayed({ if (v == vuelta) entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true)) }, ESPERA_EXPIRADA_MS)
+                    }
+                }
+                intento < REINTENTOS -> ui.postDelayed({ if (v == vuelta) leerPagina(w, url, intento + 1, trasImprimir) }, 700)
+                trasImprimir || pidioImprimir -> conPdf(w, null, "Imprimir abrió una página que no pude leer.\nSe veía: $vio\nDirección: " + url.take(120))
                 else -> entregar(Captura(null, null, "Imprimir abrió una página que no pude leer.\nSe veía: " +
-                    r.optString("vi").ifEmpty { r.optString("error") } + "\nDirección: " + url.take(120)))
+                    vio + "\nDirección: " + url.take(120)))
             }
         }
     }
@@ -174,6 +275,11 @@ class OneViewImprimir(
     companion object {
         const val ESPERA_S = 30
         const val REINTENTOS = 12
+        const val ESPERA_PDF_MS = 15000L
+        const val ESPERA_EXPIRADA_MS = 12000L
+        /** window.print() de OneView avisa a la app (dentro de una app no hace nada). Se pone una sola vez. */
+        const val ATRAPAR_PRINT = "(function(){try{if(window.__jatPrint||!window.JATImpresora)return;window.__jatPrint=1;" +
+            "window.print=function(){try{JATImpresora.imprimir();}catch(e){}};}catch(e){}})();"
         fun expirada(t: String) = Regex("session expired|invalid or expired session", RegexOption.IGNORE_CASE).containsMatchIn(t)
     }
 }

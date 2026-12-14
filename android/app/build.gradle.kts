@@ -56,6 +56,8 @@ android {
 
 dependencies {
     implementation("androidx.core:core:1.13.1")
+    // v1.0.42: atrapar window.print() de OneView desde que empieza la página (Imprimir → ventana de impresión)
+    implementation("androidx.webkit:webkit:1.12.1")
     // Lector de códigos de barras de Google (ML Kit), dentro de la app: funciona sin internet
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 }

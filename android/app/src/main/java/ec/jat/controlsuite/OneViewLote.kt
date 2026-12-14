@@ -444,7 +444,12 @@ class LoteOneView(
             ultimoBoton = u.optString("html") + "\nEnlace: " + u.optString("href") + if (u.optString("target").isNotEmpty()) "\nAbre en: " + u.optString("target") else ""
             val listo: (OneViewImprimir.Captura) -> Unit = { c ->
                 when {
-                    c.datos != null -> { metodoBueno = metodo; anotar(lista, i, Leido(fila, conFila(c.datos, fila), null, null)) }
+                    c.datos != null -> {
+                        metodoBueno = metodo
+                        // v1.0.42: si la ventana de impresión dio también el PDF, queda en la carpeta que OneSync sube
+                        if (c.pdf != null) try { Archivos.escribirEnCarpeta(web.context, "PDF Egresos/$sec.pdf", c.pdf) } catch (e: Exception) { }
+                        anotar(lista, i, Leido(fila, conFila(c.datos, fila), null, null))
+                    }
                     c.pdf != null -> {
                         metodoBueno = metodo
                         // el PDF queda como archivo en la carpeta que OneSync sube a OneDrive

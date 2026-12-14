@@ -657,6 +657,13 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
 - 2026-12-13: **Paquete LISTO v1.0.36**: filtro LISTO + origen RICAURTE; cada egreso por **Imprimir** (PDF guardado en
   OneDrive › PDF Egresos y leído por JAT, o página de impresión); se quitó Detalles. 27 + 14 pruebas bien.
 
+- 2026-12-14: **APK — Imprimir = ventana de impresión** (idea de Jorge, captura 09:22 con "Session Expired" en los 6):
+  Imprimir de OneView no abre el documento directo, abre la ventana de impresión (window.print), que dentro de la app
+  no hacía nada. Ahora la app atrapa ese pedido desde que empieza la página: **a mano** abre la ventana de impresión del
+  teléfono (Guardar como PDF o la impresora); **en el paquete LISTO** ese pedido es la señal de que el egreso está listo:
+  lo lee y guarda el PDF solo en PDF Egresos. Un "Session Expired" de paso en la ventana nueva ya no corta: espera 12 s
+  por la página buena. 8 pruebas nuevas + las del paquete y buscador, todas bien. Venta y PC no tienen OneView: sin cambios.
+
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
   54 skills, 99 comandos y reglas solo de common, Kotlin, Java, web, TypeScript y Python.
