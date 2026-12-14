@@ -86,7 +86,7 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
     /** Imprimir abrió la página en la misma ventana de OneView: se lee y se vuelve a la lista. */
     fun mismaVentana(url: String): Boolean {
         if (fin == null || url.contains("ListaEgresos")) return false
-        leerPagina(web, url) { if (web.canGoBack()) web.goBack() }
+        leerPagina(web, url, despues = { if (web.canGoBack()) web.goBack() })
         return true
     }
 
