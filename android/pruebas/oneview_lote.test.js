@@ -20,7 +20,7 @@ const PAG2 = [
   ['EGR-003-001-101-000016509', 'CENTRO', 'RICAURTE', 'DANIELITA', 'PASA A INGRESO DE TRANSFERENCIA', [['444444444444', 'Y', 1]]],
 ];
 function fila(e, i) {
-  return `<tr><td>${e[0].replace(/-/g, '-<br>')}</td><td>12/12/2026</td><td>${e[1]}</td><td>${e[2]}</td><td></td><td>${e[3]}</td><td>${e[4]}</td>
+  return `<tr><td><input type=checkbox></td><td>${26193100 + i}</td><td>${e[0].replace(/-/g, '-<br>')}</td><td>12/12/2026</td><td>${e[1]}</td><td>${e[2]}</td><td></td><td>${e[3]}</td><td>${e[4]}</td>
   <td><a href="#" onclick="toques.push('editar');return false">Editar</a></td><td><a href="#" onclick="toques.push('eliminar');return false">Eliminar</a></td>
   <td><a href="#" onclick="mostrar(${i});return false">Detalles</a></td><td><a href="#" class="imp" onclick="toques.push('imprimir:${e[0]}');return false">Imprimir</a></td>
   <td><a href="#" onclick="toques.push('conta');return false">Contabilizacion</a></td></tr>`;
@@ -30,7 +30,7 @@ function pagina(lista, opciones) {
   const html = `<form><input name=sec><input name=desde><input name=hasta></form>
   <ul class="pagination"><li><a>primero</a></li><li class="${o.pag2 ? '' : 'active'}"><a>1</a></li><li class="${o.pag2 ? 'active' : ''}"><a>2</a></li>
   <li class="${o.ultima ? 'disabled' : ''}"><a href="#" onclick="siguiente();return false">siguiente</a></li></ul>
-  <table id=lista><tr><th>Secuencial</th><th>Fecha de comprobante</th><th>Bodega origen</th><th>Bodega destino</th><th>Guía de remisión</th>
+  <table id=lista><tr><th></th><th>No. comprobante</th><th>Secuencial</th><th>Fecha de comprobante</th><th>Bodega origen</th><th>Bodega destino</th><th>Guía de remisión</th>
   <th>Concepto</th><th>Evento</th><th></th><th></th><th></th><th></th><th></th></tr>${lista.map(fila).join('')}</table>
   <div id=modal style="display:none"><div class="modal-header">Detalles <button class="close" onclick="cerrar()">×</button></div>
   <div><b>Concepto</b><div id=con></div><b>Observaciones</b></div>
@@ -108,7 +108,7 @@ const BUSQUEDA = `<div>Búsqueda</div><form onsubmit="return false">
   <button type=button onclick="var v=function(n){return document.querySelector('[name='+n+']').value};toques.push('buscar:'+v('fd')+'-'+v('fh')+'-['+v('q')+']')">Buscar</button>
   <button type=button onclick="toques.push('limpiar')">Limpiar</button></form><button>Inactivo</button><div>Egresos por transferencia</div>`;
 w = new JSDOM(BUSQUEDA, { runScripts: 'dangerously' }).window; w.toques = [];
-const filtrar = (w, a, b, l) => JSON.parse(w.eval(FILTRAR.replace('(DESDE, HASTA, LIMPIAR)', '(' + JSON.stringify(a) + ',' + JSON.stringify(b) + ',' + l + ')')));
+const filtrar = (w, a, b, l, comp) => JSON.parse(w.eval(FILTRAR.replace('(DESDE, HASTA, LIMPIAR, COMP)', '(' + JSON.stringify(a) + ',' + JSON.stringify(b) + ',' + l + ',' + JSON.stringify(comp || '') + ')')));
 r = listar(w, { evento: 'LISTO' });
 ok(r.r === 'sin-lista' && r.busqueda === true, 'lista vacía de hoy: sabe que hay formulario de Búsqueda');
 r = filtrar(w, '28/11/2026', '13/12/2026', true);
@@ -131,11 +131,43 @@ for (const [nombre, html] of [
   ok(r.r === 'ok' && ww.toques.join() === '28/11/2026-13/12/2026-[]', 'Búsqueda con ' + nombre + ': pone fechas, vacía Buscar y busca');
 }
 
+// ---- paso 2: buscar cada egreso por su No. comprobante (OneView solo acepta Imprimir de la última lista)
+w = pagina(EGRESOS);
+r = listar(w, { evento: 'LISTO', origen: 'RICAURTE' });
+ok(r.filas[0].comp === '26193103', 'guarda el No. comprobante de cada fila (' + r.filas[0].comp + ')');
+w = new JSDOM(`<form onsubmit="return false"><label>No. comprobante</label><input name=nc>
+  <label>Fecha de comprobante desde</label><input name=fd value="13/12/2026"><label>Fecha de comprobante hasta</label><input name=fh value="13/12/2026">
+  <label>Buscar</label><input name=q>
+  <button type=button onclick="var v=function(n){return document.querySelector('[name='+n+']').value};toques.push(v('nc')+'|'+v('fd')+'-'+v('fh'))">Buscar</button></form>`, { runScripts: 'dangerously' }).window;
+w.toques = [];
+r = filtrar(w, '28/11/2026', '13/12/2026', true, '26193103');
+ok(r.r === 'ok' && w.toques.join() === '26193103|28/11/2026-13/12/2026', 'pone el No. comprobante y las fechas, y toca Buscar');
+ok(filtrar(w, '28/11/2026', '13/12/2026', true, '26193103').r === 'ya', 'si ya está buscado ese comprobante, no repite');
+r = filtrar(w, '28/11/2026', '13/12/2026', true, '');
+ok(r.r === 'ok' && w.eval("document.querySelector('[name=nc]').value") === '', 'para juntar la lista, deja vacío el No. comprobante');
+
 // ---- el lector de siempre sigue igual
 dom = new JSDOM(`<p>EGR-001-002-003-000001234</p><table><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr>
   <tr><td>059320241123</td><td>PARLANTE</td><td>UNIDAD</td><td>RICAURTE</td><td>2.00</td></tr></table>`, { runScripts: 'dangerously' });
 const v = JSON.parse(dom.window.eval('(function(){window.__JAT_SOLO_EXTRAER=true;\n' + lector + '\n;return JSON.stringify(window.JATOneViewExtraer());})()'));
 ok(v.ok && v.datos.productos.length === 1 && v.datos.meta.secuencial === 'EGR-001-002-003-000001234', 'IMPORTAR ESTE EGRESO (pantalla completa) funciona igual que antes');
+
+// ---- copia de la página de Imprimir de OneView (captura de Jorge, 13 dic 19:22)
+dom = new JSDOM(`<table><tr><td><img alt="La Victoria"></td><td><div>EGR-011-011-101-000003551</div><div><b>No. comprobante</b> 26182606</div></td></tr></table>
+  <h4>Información general</h4><table>
+  <tr><td><b>Fecha de comprobante</b></td><td>04/12/2026</td><td><b>Bodega origen</b></td><td>CCI QUITO</td></tr>
+  <tr><td><b>Fecha de emisión</b></td><td>04/12/26 03:07:33 PM</td><td><b>Bodega destino</b></td><td>RICAURTE</td></tr>
+  <tr><td><b>Tipo de comprobante</b></td><td>EGRESO POR TRANSFERENCIA</td></tr>
+  <tr><td><b>Concepto</b></td><td>SOLICITA JUAN PABLO</td></tr><tr><td><b>Observaciones</b></td><td></td></tr></table>
+  <h4>Detalle</h4><table><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr>
+  <tr><td>7611160100146</td><td>1.3613 CAMPER NAVAJA VICTORINOX</td><td>UNIDAD</td><td>CCI QUITO</td><td>1.00</td></tr></table>
+  <table><tr><th>No. artículos</th></tr><tr><td>1.00</td></tr></table>
+  <script>window.print && 0;</script>`, { runScripts: 'dangerously' });
+const pr = JSON.parse(dom.window.eval('(function(){window.__JAT_SOLO_EXTRAER=true;\n' + lector + '\n;return JSON.stringify(window.JATOneViewExtraer());})()'));
+ok(pr.ok && pr.datos.productos.length === 1 && pr.datos.productos[0].codigo === '7611160100146' && pr.datos.productos[0].cantidad === 1,
+  'página de Imprimir: lee el producto (Camper Navaja Victorinox, 1)');
+ok(pr.datos.meta.secuencial === 'EGR-011-011-101-000003551' && pr.datos.meta.bodegaOrigen === 'CCI QUITO' && pr.datos.meta.bodegaDestino === 'RICAURTE',
+  'página de Imprimir: número, origen y destino');
 
 console.log(fallas ? `\n${fallas} FALLAS` : '\nTodas bien');
 process.exit(fallas ? 1 : 0);

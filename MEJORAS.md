@@ -465,6 +465,11 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       se ve el egreso. La app llegaba a esa página pero no la leía ("página sin egreso"). Ahora la lee varias veces
       durante unos segundos (la página puede terminar de armarse después de cargar) y, si aun así no puede, el aviso
       dice qué se veía (título, filas, marcos y el comienzo del texto) para corregirlo a la primera.
+- [ ] **v1.0.39 (13 dic, captura 19:58 "Session Expired"):** OneView rechaza Imprimir cuando no viene de la **última
+      lista que mostró** (y en una ventana aparte). Ahora el paquete va en dos pasos: 1) junta las filas LISTO de RICAURTE
+      (con su **No. comprobante**); 2) por cada una abre la lista desde cero, escribe su No. comprobante en la Búsqueda,
+      toca Buscar y luego **Imprimir en la misma ventana**, y lee la página del egreso. Se quitó la ventana aparte
+      (onCreateWindow): código más corto. Prueba con una copia de la página de Imprimir real (Camper Navaja Victorinox).
 
 ## Historial de esta lista
 

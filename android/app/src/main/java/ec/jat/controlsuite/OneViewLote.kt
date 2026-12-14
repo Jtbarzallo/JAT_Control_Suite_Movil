@@ -7,8 +7,9 @@ import org.json.JSONObject
 /**
  * Traer egresos desde la lista de OneView (13 dic 2026).
  * Lee la tabla de "Egreso por transferencia" (Secuencial, Fecha, Bodega origen, Bodega destino, Concepto, Evento),
- * se queda con los que dicen LISTO y salen de RICAURTE (o con el número que buscó Jorge) y toca "Imprimir" de cada
- * uno: OneViewImprimir atrapa el PDF o la página de impresión. Nunca toca Editar, Eliminar, Detalles ni
+ * se queda con los que dicen LISTO y salen de RICAURTE (o con el número que buscó Jorge) y después, uno por uno,
+ * abre la lista desde cero, busca su "No. comprobante" y toca "Imprimir" (OneView solo acepta Imprimir de la última
+ * lista que mostró: si no, responde "Session Expired"). OneViewImprimir lee la página de impresión o el PDF. Nunca toca Editar, Eliminar, Detalles ni
  * Contabilización. Los scripts se prueban fuera del teléfono con android/pruebas/oneview_lote.test.js.
  * (Detalles se quitó: su ventanita no se abre dentro de la app.)
  */
@@ -56,6 +57,7 @@ object OneViewLoteJS {
         else if (ix.destino === undefined && /destino/.test(t)) ix.destino = i;
         else if (ix.concepto === undefined && /^concepto/.test(t)) ix.concepto = i;
         else if (ix.evento === undefined && /^evento/.test(t)) ix.evento = i;
+        else if (ix.comp === undefined && /^no\.?\s*comprobante/.test(t)) ix.comp = i;
       });
       if (ix.sec === undefined || ix.evento === undefined || ix.origen === undefined || ix.destino === undefined) continue;
       var tabla = trs[h].closest('table') || todos[d], filas = [], todas = 0, primera = '';
@@ -76,7 +78,7 @@ object OneViewLoteJS {
         if (!ok) continue;
         var imp = false, ls = tr.querySelectorAll('a,button,input[type=button],span[onclick]');
         for (var q = 0; q < ls.length; q++) if (/^imprimir$/i.test(limpio(ls[q].textContent || ls[q].value))) imp = true;
-        filas.push({ sec: sec, fecha: ix.fecha === undefined ? '' : limpio(c[ix.fecha].textContent),
+        filas.push({ sec: sec, comp: ix.comp === undefined ? '' : limpio(c[ix.comp].textContent).replace(/\D/g, ''), fecha: ix.fecha === undefined ? '' : limpio(c[ix.fecha].textContent),
           origen: limpio(c[ix.origen].textContent), destino: limpio(c[ix.destino].textContent),
           concepto: ix.concepto === undefined ? '' : limpio(c[ix.concepto].textContent), evento: ev, imprimir: imp });
       }
@@ -103,7 +105,7 @@ object OneViewLoteJS {
      * egreso que se veía antes, para esperar a que cambie la lista.
      */
     const val FILTRAR = """
-(function(desde, hasta, limpiar){
+(function(desde, hasta, limpiar, comp){
   function docs(w, l){ try { l.push(w.document); } catch(e) { return l; } for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], l); return l; }
   var todos = docs(window, []);
   for (var d = 0; d < todos.length; d++) {
@@ -124,6 +126,7 @@ object OneViewLoteJS {
       if (/desde/i.test(rotulo) && !campos.desde) campos.desde = nd;
       else if (/hasta/i.test(rotulo) && !campos.hasta) campos.hasta = nd;
       else if (/^buscar:?$/i.test(rotulo) && !campos.buscar) campos.buscar = nd;
+      else if (/^no\.?\s*comprobante/i.test(rotulo) && !campos.comp) campos.comp = nd;
       rotulo = '';
     }
     // Si no se reconocen por el texto: las dos casillas con fecha (dd/mm/aaaa) son desde y hasta
@@ -135,7 +138,8 @@ object OneViewLoteJS {
     if (!campos.desde || !campos.hasta) continue;
     var m = String(doc.body.textContent || '').match(/EGR-\d{3}-\d{3}-\d{3}-\d+/);
     var firma = m ? m[0] : '';
-    var cambia = campos.desde.value !== desde || campos.hasta.value !== hasta || (limpiar && campos.buscar && campos.buscar.value);
+    var cambia = campos.desde.value !== desde || campos.hasta.value !== hasta || (limpiar && campos.buscar && campos.buscar.value) ||
+      (campos.comp && campos.comp.value !== comp);
     if (!cambia) return JSON.stringify({r:'ya', firma: firma});
     var poner = function(c, v){
       c.value = v;
@@ -144,6 +148,7 @@ object OneViewLoteJS {
     };
     poner(campos.desde, desde); poner(campos.hasta, hasta);
     if (limpiar && campos.buscar) poner(campos.buscar, '');
+    if (campos.comp) poner(campos.comp, comp);
     var bs = doc.querySelectorAll('button, input[type=submit], input[type=button], a');
     for (var b = 0; b < bs.length; b++) {
       if (/^buscar$/i.test(String(bs[b].textContent || bs[b].value || '').replace(/\s+/g, ' ').trim())) { bs[b].click(); return JSON.stringify({r:'ok', firma: firma}); }
@@ -153,7 +158,7 @@ object OneViewLoteJS {
     return JSON.stringify({r:'no'});
   }
   return JSON.stringify({r:'no'});
-})(DESDE, HASTA, LIMPIAR)
+})(DESDE, HASTA, LIMPIAR, COMP)
 """
 
     /** Toca "siguiente" en la lista. */
@@ -198,13 +203,17 @@ object OneViewLoteJS {
 })(SEC)
 """
 
-    fun filtrar(desde: String, hasta: String, limpiar: Boolean) = FILTRAR.replace("(DESDE, HASTA, LIMPIAR)",
-        "(" + JSONObject.quote(desde) + ", " + JSONObject.quote(hasta) + ", " + limpiar + ")")
+    /** comp = "No. comprobante" a buscar ("" = vacío). */
+    fun filtrar(desde: String, hasta: String, limpiar: Boolean, comp: String = "") = FILTRAR.replace("(DESDE, HASTA, LIMPIAR, COMP)",
+        "(" + JSONObject.quote(desde) + ", " + JSONObject.quote(hasta) + ", " + limpiar + ", " + JSONObject.quote(comp) + ")")
     fun listar(filtro: JSONObject) = LISTAR.replace("(FILTRO)", "(" + filtro.toString() + ")")
     fun imprimir(sec: String) = IMPRIMIR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
 }
 
-/** Recorre la lista y lee los Detalles uno por uno. Todo va por evaluateJavascript, con esperas cortas. */
+/**
+ * Dos pasos: 1) recorre la lista y junta las filas que cumplen el filtro; 2) por cada fila abre la lista desde cero,
+ * busca su No. comprobante y toca Imprimir en la misma ventana. Todo va por evaluateJavascript, con esperas cortas.
+ */
 class LoteOneView(
     private val web: WebView,
     private val impresora: OneViewImprimir,
@@ -221,7 +230,8 @@ class LoteOneView(
     }
     class Resultado(val leidos: List<Leido>, val hallado: Boolean, val error: String?, val detenido: Boolean)
 
-    private val leidos = LinkedHashMap<String, Leido>()
+    private val filas = LinkedHashMap<String, JSONObject>()  // paso 1
+    private val leidos = LinkedHashMap<String, Leido>()      // paso 2
     private var hallado = false
     private var detenido = false
     private var terminado = false
@@ -231,28 +241,15 @@ class LoteOneView(
     private var listosPagina = 0
     private var filtradoEn = 0L
 
+    private val fechas: Pair<String, String> get() {
+        val f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val hoy = java.time.LocalDate.now()
+        return hoy.minusDays(DIAS_ATRAS).format(f) to hoy.format(f)
+    }
+
     fun empezar() {
         if (filtrarFechas) ponerFechas(ahora() + ESPERA_LISTA)
         else leerPagina(esperaCambio = false, hasta = ahora() + ESPERA_LISTA)
-    }
-
-    /** Pone "desde hace DIAS_ATRAS días hasta hoy" y vacía "Buscar"; luego lee la lista ya filtrada. */
-    private fun ponerFechas(hasta: Long) {
-        val f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
-        val hoy = java.time.LocalDate.now()
-        progreso("Buscando egresos de los últimos $DIAS_ATRAS días…")
-        js(OneViewLoteJS.filtrar(hoy.minusDays(DIAS_ATRAS).format(f), hoy.format(f), filtro.has("evento") || filtro.has("secs") || filtro.has("numero"))) { texto ->
-            val r = try { JSONObject(texto) } catch (e: Exception) { JSONObject() }
-            when {
-                r.optString("r") == "ok" -> {
-                    filtradoEn = ahora()
-                    luego(1500) { leerPagina(false, ahora() + ESPERA_LISTA, distintaDe = r.optString("firma"), cambioHasta = ahora() + ESPERA_PAGINA) }
-                }
-                r.optString("r") == "ya" -> { filtradoEn = ahora(); leerPagina(false, ahora() + ESPERA_LISTA) }
-                ahora() < hasta -> luego(PASO) { ponerFechas(hasta) } // la página aún carga, o pide la clave
-                else -> leerPagina(false, ahora() + ESPERA_LISTA)
-            }
-        }
     }
 
     fun detener() {
@@ -267,6 +264,7 @@ class LoteOneView(
         if (terminado) return@evaluateJavascript
         f(try { JSONArray("[$crudo]").getString(0) } catch (e: Exception) { "" })
     }
+    private fun json(t: String) = try { JSONObject(t) } catch (e: Exception) { JSONObject() }
 
     private fun terminar(error: String?) {
         if (terminado) return
@@ -274,14 +272,33 @@ class LoteOneView(
         fin(Resultado(leidos.values.toList(), hallado, error, detenido))
     }
 
+    // ------------------------------------------------------------------ paso 1: juntar las filas
+
+    /** Pone "desde hace DIAS_ATRAS días hasta hoy" y vacía "Buscar" y "No. comprobante"; luego lee la lista. */
+    private fun ponerFechas(hasta: Long) {
+        progreso("Buscando egresos de los últimos $DIAS_ATRAS días…")
+        js(OneViewLoteJS.filtrar(fechas.first, fechas.second, filtro.has("evento") || filtro.has("secs") || filtro.has("numero"))) { texto ->
+            val r = json(texto)
+            when {
+                r.optString("r") == "ok" -> {
+                    filtradoEn = ahora()
+                    luego(1500) { leerPagina(false, ahora() + ESPERA_LISTA, distintaDe = r.optString("firma"), cambioHasta = ahora() + ESPERA_PAGINA) }
+                }
+                r.optString("r") == "ya" -> { filtradoEn = ahora(); leerPagina(false, ahora() + ESPERA_LISTA) }
+                ahora() < hasta -> luego(PASO) { ponerFechas(hasta) } // la página aún carga, o pide la clave
+                else -> leerPagina(false, ahora() + ESPERA_LISTA)
+            }
+        }
+    }
+
     private fun leerPagina(esperaCambio: Boolean, hasta: Long, distintaDe: String = "", cambioHasta: Long = 0L) {
         js(OneViewLoteJS.listar(filtro)) { texto ->
-            val r = try { JSONObject(texto) } catch (e: Exception) { JSONObject() }
+            val r = json(texto)
             when (r.optString("r")) {
                 "ok" -> {
                     hallado = true
                     if (esperaCambio && r.optString("firma") == firmaPagina) {
-                        if (ahora() < hasta) luego(PASO) { leerPagina(true, hasta) } else terminar(null)
+                        if (ahora() < hasta) luego(PASO) { leerPagina(true, hasta) } else imprimirTodos()
                         return@js
                     }
                     // tras tocar Buscar: esperar la lista nueva (si no cambia en un rato, se usa la que hay)
@@ -291,11 +308,11 @@ class LoteOneView(
                     }
                     paginas++
                     firmaPagina = r.optString("firma")
-                    val filas = r.optJSONArray("filas") ?: JSONArray()
-                    listosPagina = filas.length()
-                    val nuevas = (0 until filas.length()).map { filas.getJSONObject(it) }.filter { !leidos.containsKey(it.optString("sec")) }
-                    progreso("Página ${r.optString("pagina").ifEmpty { paginas.toString() }}: ${filas.length()} egreso(s) encontrados")
-                    procesar(nuevas, 0, r.optBoolean("hayMas"))
+                    val nuevas = r.optJSONArray("filas") ?: JSONArray()
+                    listosPagina = nuevas.length()
+                    for (k in 0 until nuevas.length()) nuevas.getJSONObject(k).let { filas[it.optString("sec")] = it }
+                    progreso("Página ${r.optString("pagina").ifEmpty { paginas.toString() }}: ${filas.size} egreso(s) encontrados")
+                    otraPagina(r.optBoolean("hayMas"))
                 }
                 "caducada", "login" -> {
                     if (reingresos >= 2) { terminar("OneView cerró la sesión. Vuelve a intentar."); return@js }
@@ -320,15 +337,76 @@ class LoteOneView(
         }
     }
 
-    /** Toca Imprimir de cada fila y espera lo que entregue OneViewImprimir; luego sigue con la siguiente. */
-    private fun procesar(filas: List<JSONObject>, i: Int, hayMas: Boolean) {
-        if (i >= filas.size) { otraPagina(hayMas); return }
-        val fila = filas[i]
+    private fun otraPagina(hayMas: Boolean) {
+        val faltan = filtro.optJSONArray("secs")?.let { filas.size < it.length() }
+        val seguir = hayMas && paginas < maxPaginas && when {
+            faltan != null -> faltan
+            filtro.has("numero") -> filas.isEmpty()
+            else -> listosPagina > 0 || paginas < MIN_PAGINAS
+        }
+        if (!seguir) { imprimirTodos(); return }
+        progreso("Pasando a la página siguiente…")
+        js(OneViewLoteJS.SIGUIENTE) { r ->
+            if (r == "ok") luego(1200) { leerPagina(true, ahora() + ESPERA_PAGINA) } else imprimirTodos()
+        }
+    }
+
+    // ------------------------------------------------------------------ paso 2: uno por uno, por Imprimir
+
+    private fun imprimirTodos() {
+        val lista = filas.values.toList()
+        if (lista.isEmpty()) { terminar(null); return }
+        imprimir(lista, 0)
+    }
+
+    private fun imprimir(lista: List<JSONObject>, i: Int) {
+        if (i >= lista.size) { terminar(null); return }
+        val fila = lista[i]
+        progreso("Leyendo ${i + 1} de ${lista.size}: ${fila.optString("sec")}\n${fila.optString("origen")} → ${fila.optString("destino")}")
+        web.loadUrl(OneView.EGRESOS) // la lista desde cero: OneView solo acepta Imprimir de la última lista mostrada
+        luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, buscada = false) }
+    }
+
+    private fun anotar(lista: List<JSONObject>, i: Int, l: Leido) {
+        leidos[l.fila.optString("sec")] = l
+        luego(800) { imprimir(lista, i + 1) }
+    }
+
+    /** Pone fechas y el No. comprobante de la fila, toca Buscar y, cuando la fila aparece, toca su Imprimir. */
+    private fun buscarFila(lista: List<JSONObject>, i: Int, hasta: Long, buscada: Boolean) {
+        val fila = lista[i]
         val sec = fila.optString("sec")
-        progreso("Leyendo ${leidos.size + 1}: $sec\n${fila.optString("origen")} → ${fila.optString("destino")}")
+        js(OneViewLoteJS.listar(JSONObject().put("secs", JSONArray().put(sec)))) { texto ->
+            val r = json(texto)
+            val vista = r.optString("r") == "ok" && (r.optJSONArray("filas")?.length() ?: 0) > 0
+            when {
+                r.optString("r") == "caducada" || r.optString("r") == "login" -> {
+                    if (reingresos >= 3) { terminar("OneView cerró la sesión. Vuelve a intentar."); return@js }
+                    reingresos++
+                    alReentrar()
+                    luego(4000) { buscarFila(lista, i, ahora() + ESPERA_LISTA + 15000, buscada = false) }
+                }
+                vista && buscada -> imprimirFila(lista, i)
+                !buscada -> js(OneViewLoteJS.filtrar(fechas.first, fechas.second, true, fila.optString("comp"))) { t ->
+                    when (json(t).optString("r")) {
+                        "ok" -> luego(1500) { buscarFila(lista, i, ahora() + ESPERA_PAGINA, buscada = true) }
+                        "ya" -> buscarFila(lista, i, hasta, buscada = true)
+                        else -> if (ahora() < hasta) luego(PASO) { buscarFila(lista, i, hasta, false) }
+                            else anotar(lista, i, Leido(fila, null, null, "No encontré la Búsqueda de OneView"))
+                    }
+                }
+                ahora() < hasta -> luego(PASO) { buscarFila(lista, i, hasta, buscada) }
+                else -> anotar(lista, i, Leido(fila, null, null, "No apareció al buscar su No. comprobante (${fila.optString("comp").ifEmpty { "sin número" }})"))
+            }
+        }
+    }
+
+    private fun imprimirFila(lista: List<JSONObject>, i: Int) {
+        val fila = lista[i]
+        val sec = fila.optString("sec")
         var boton = ""
         impresora.esperar { c ->
-            leidos[sec] = when {
+            anotar(lista, i, when {
                 c.datos != null -> Leido(fila, conFila(c.datos, fila), null, null)
                 c.pdf != null -> {
                     // el PDF queda como archivo en la carpeta que OneSync sube a OneDrive
@@ -336,22 +414,12 @@ class LoteOneView(
                     Leido(fila, null, c.pdf, null)
                 }
                 else -> Leido(fila, null, null, c.error + if (boton.isNotEmpty()) "\nBotón: $boton" else "")
-            }
-            if (!terminado) luego(800) { procesar(filas, i + 1, hayMas) }
+            })
         }
-        tocarImprimir(sec, 0) { boton = it }
-    }
-
-    /** Toca Imprimir; si la lista aún está cargando (p. ej. al volver de una página de impresión), reintenta. */
-    private fun tocarImprimir(sec: String, intento: Int, boton: (String) -> Unit) {
         js(OneViewLoteJS.imprimir(sec)) { t ->
-            val r = try { JSONObject(t) } catch (e: Exception) { JSONObject() }
-            boton(r.optString("html"))
-            when (r.optString("r")) {
-                "ok" -> Unit // ahora espera el PDF o la página
-                "sin-imprimir" -> impresora.cancelar("No tiene botón Imprimir")
-                else -> if (intento < 10) luego(PASO) { tocarImprimir(sec, intento + 1, boton) } else impresora.cancelar("No encontré la fila")
-            }
+            val r = json(t)
+            boton = r.optString("html")
+            if (r.optString("r") != "ok") impresora.cancelar(if (r.optString("r") == "sin-imprimir") "No tiene botón Imprimir" else "No encontré la fila")
         }
     }
 
@@ -363,22 +431,8 @@ class LoteOneView(
             .put("bodegaOrigen", fila.optString("origen"))
             .put("bodegaDestino", fila.optString("destino"))
             .put("concepto", fila.optString("concepto"))
+        if (fila.optString("comp").isNotEmpty()) meta.put("noComprobante", fila.optString("comp"))
         return datos.put("meta", meta)
-    }
-
-    private fun otraPagina(hayMas: Boolean) {
-        val buscarNumero = filtro.has("numero")
-        val faltan = filtro.optJSONArray("secs")?.let { leidos.size < it.length() }
-        val seguir = hayMas && paginas < maxPaginas && when {
-            faltan != null -> faltan
-            buscarNumero -> leidos.isEmpty()
-            else -> listosPagina > 0 || paginas < MIN_PAGINAS
-        }
-        if (!seguir) { terminar(null); return }
-        progreso("Pasando a la página siguiente…")
-        js(OneViewLoteJS.SIGUIENTE) { r ->
-            if (r == "ok") luego(1200) { leerPagina(true, ahora() + ESPERA_PAGINA) } else terminar(null)
-        }
     }
 
     companion object {

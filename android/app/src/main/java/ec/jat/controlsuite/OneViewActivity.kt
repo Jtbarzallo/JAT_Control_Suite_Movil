@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.Message
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -171,7 +170,7 @@ class OneViewActivity : Activity() {
                 carga.visibility = View.GONE
                 titulo.text = buscando?.let { "Buscando egreso $it…" } ?: view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
                 cargas++
-                if (url != null && impresora.mismaVentana(url)) return // "Imprimir" abrió aquí mismo: se lee y se vuelve
+                if (url != null && impresora.paginaCargada(url)) return // página de "Imprimir" del paquete: se lee
                 if (loteEsperaLista && (url ?: "").contains("ListaEgresos")) {
                     loteEsperaLista = false
                     web.postDelayed({ lote?.empezar() }, 600)
@@ -195,9 +194,6 @@ class OneViewActivity : Activity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
-            // "Imprimir" de OneView puede abrir una ventana nueva con el PDF o la página de impresión
-            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean =
-                impresora.ventanaNueva(resultMsg)
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 carga.progress = newProgress
