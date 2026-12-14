@@ -89,6 +89,10 @@ ok(ubicar(w, 'EGR-007-001-101-000007503').href.endsWith('fila=1'), 'otra fila �
 ok(/title="Imprimir"/.test(r.html) && /onclick/.test(r.html) && typeof r.x === 'number' && typeof r.y === 'number' && r.ancho > 0, 'devuelve cómo es el botón y dónde está (para el toque)');
 ok(/ListaEgresos/.test(r.origen), 'la página de origen es la lista');
 ok(ubicar(w, 'EGR-999').r === 'no-fila', 'fila que no existe → avisa, no toca nada');
+const CLIC = UBICAR.replace('var c = b.getBoundingClientRect()', 'b.click(); var c = b.getBoundingClientRect()');
+w = pagina(EGRESOS);
+r = JSON.parse(correr(w, CLIC.replace('(SEC)', '(' + JSON.stringify('EGR-007-001-101-000007503') + ')')));
+ok(r.r === 'ok' && w.toques.join() === 'imprimir:EGR-007-001-101-000007503', 'segunda manera (clic): toca UNA vez solo Imprimir de esa fila');
 
 // ---- páginas y sesión
 w = pagina(EGRESOS);

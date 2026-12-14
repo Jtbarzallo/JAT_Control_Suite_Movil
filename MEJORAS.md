@@ -481,6 +481,16 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       - "Session Expired" se detecta **al instante** (antes esperaba ~8 s leyendo) y pasa a la otra manera.
       - Si ninguna funciona, el aviso dice qué respondió cada manera y muestra el **enlace completo** del botón.
       - Pruebas: `oneview_lote.test.js` (36), con el botón tal como es en OneView.
+- [ ] **v1.0.41 (13 dic, capturas 21:38-21:40):** Jorge tocó Imprimir a mano: OneView muestra **"Procesando"**, abre
+      una **ventana nueva en blanco (about:blank)** y ahí carga el egreso (en Chrome se ve completo). La app mandaba esa
+      ventana en blanco a Chrome (solo dejaba http/https dentro) y por eso se perdía; y pedir el enlace directo da
+      "Session Expired" porque se salta "Procesando".
+      - Ahora la ventana nueva de Imprimir se abre **dentro de la app**, encima de OneView (onCreateWindow). En el
+        paquete se lee y se cierra sola; si Jorge toca Imprimir a mano, la ve y la cierra con **Atrás**.
+      - about:, blob:, data: se quedan dentro; solo lo demás (whatsapp, mailto…) se abre afuera.
+      - Maneras de tocar Imprimir: 1) toque de dedo real, 2) clic por código. Se quitó "por internet" (siempre
+        "Session Expired"). Espera hasta 30 s por "Procesando".
+      - Pruebas: `oneview_lote.test.js` (37).
 
 ## Historial de esta lista
 

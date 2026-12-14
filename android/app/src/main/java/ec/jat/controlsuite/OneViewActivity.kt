@@ -66,7 +66,7 @@ class OneViewActivity : Activity() {
     private var limiteBusqueda = 0L
     private var vueltaBusqueda = 0
     private var lote: LoteOneView? = null   // "Todos los LISTO" o búsqueda por número en la lista
-    private val impresora by lazy { OneViewImprimir(web, lector()) } // atrapa lo que abre "Imprimir"
+    private val impresora by lazy { OneViewImprimir(web, lector(), ::mostrarImprimir, ::quitarImprimir) } // atrapa lo que abre "Imprimir"
     private var loteEsperaLista = false     // arranca cuando termina de cargar la lista (página 1)
 
     private val azul = Color.parseColor("#0A1F44")
@@ -139,7 +139,7 @@ class OneViewActivity : Activity() {
         s.domStorageEnabled = true
         s.databaseEnabled = true
         s.javaScriptCanOpenWindowsAutomatically = true
-        s.setSupportMultipleWindows(false) // las ventanas nuevas de OneView se abren aquí mismo
+        s.setSupportMultipleWindows(true) // v1.0.41: Imprimir abre una ventana nueva (about:blank) y ahí el egreso
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
         s.setSupportZoom(true)
@@ -157,13 +157,8 @@ class OneViewActivity : Activity() {
         cookies.setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val u = request?.url ?: return false
-                if (u.scheme == "http" || u.scheme == "https") return false
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, u))
-                } catch (e: Exception) {
-                }
-                return true
+                // about:blank (ventana de Imprimir) se queda dentro; antes se iba a Chrome
+                return impresora.afuera(request?.url)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -194,6 +189,8 @@ class OneViewActivity : Activity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean =
+                impresora.ventanaNueva(resultMsg)
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 carga.progress = newProgress
@@ -770,7 +767,17 @@ class OneViewActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (impresora.hijaAbierta) { impresora.cerrarHija(); return }
         if (web.canGoBack()) web.goBack() else finish()
+    }
+
+    /** La ventana de Imprimir, encima de todo (Atrás la cierra). */
+    private fun mostrarImprimir(h: WebView) {
+        addContentView(h, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun quitarImprimir(h: WebView) {
+        (h.parent as? ViewGroup)?.removeView(h)
     }
 
     override fun onPause() {

@@ -220,6 +220,8 @@ object OneViewLoteJS {
         "(" + JSONObject.quote(desde) + ", " + JSONObject.quote(hasta) + ", " + limpiar + ", " + JSONObject.quote(comp) + ")")
     fun listar(filtro: JSONObject) = LISTAR.replace("(FILTRO)", "(" + filtro.toString() + ")")
     fun ubicar(sec: String) = UBICAR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
+    /** Clic con código en el Imprimir de esa fila (segunda manera). */
+    fun clic(sec: String) = UBICAR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")").replace("var c = b.getBoundingClientRect()", "b.click(); var c = b.getBoundingClientRect()")
 }
 
 /**
@@ -418,8 +420,11 @@ class LoteOneView(
      * v1.0.40 (13 dic, capturas 20:38 y 20:41: seguía "Session Expired"): se prueban maneras de abrir Imprimir, de la
      * que no mueve la ventana a la que sí; la que funcione se recuerda para los siguientes. Si OneView responde
      * "Session Expired", se pasa al instante a la siguiente manera (sin esperar).
-     *  - internet: pide la página con la misma sesión, como Chrome y con la lista como origen (la ventana no se mueve);
-     *  - toque: un toque de dedo real sobre el botón (lo que haría Jorge).
+     *  - toque: un toque de dedo real sobre el botón (lo que haría Jorge);
+     *  - clic: el clic hecho con código, por si el toque cae fuera.
+     * v1.0.41: Imprimir muestra "Procesando" y abre una ventana nueva (about:blank) con el egreso; esa ventana ahora
+     * se abre dentro de la app (OneViewImprimir.ventanaNueva) y se lee ahí. (Pedir el enlace directo por internet
+     * daba siempre "Session Expired": se quitó.)
      */
     private fun imprimirFila(lista: List<JSONObject>, i: Int, metodos: List<String> = ordenMetodos(), probados: List<String> = emptyList()) {
         val fila = lista[i]
@@ -452,29 +457,22 @@ class LoteOneView(
                         if (resto.isEmpty()) imprimirFila(lista, i, resto, hechos)
                         else {
                             progreso("Probando otra manera de abrir Imprimir (${nombre(resto.first())})…")
-                            // "internet" no movió la ventana; tras un toque fallido hay que volver a la lista
-                            if (metodo == "internet" && !impresora.movioVentana) imprimirFila(lista, i, resto, hechos)
-                            else { web.loadUrl(OneView.EGRESOS); luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, resto, hechos) } }
+                            web.loadUrl(OneView.EGRESOS) // la lista desde cero para la otra manera
+                            luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, resto, hechos) }
                         }
                     }
                     else -> anotar(lista, i, Leido(fila, null, null, c.error + "\nBotón: $ultimoBoton"))
                 }
             }
-            val href = u.optString("href")
-            when {
-                metodo == "internet" && href.startsWith("http") -> impresora.porInternet(href, u.optString("origen").ifEmpty { web.url ?: OneView.EGRESOS }, listo)
-                metodo == "internet" -> imprimirFila(lista, i, metodos.drop(1), probados + "por internet: el botón no tiene enlace")
-                else -> {
-                    impresora.esperar(listo)
-                    luego(350) { tocar(u) } // tras ponerlo a la vista
-                }
-            }
+            impresora.esperar(listo)
+            if (metodo == "toque") luego(350) { tocar(u) } // tras ponerlo a la vista
+            else js(OneViewLoteJS.clic(sec)) { }
         }
     }
 
     private var ultimoBoton = ""
 
-    private fun nombre(m: String) = if (m == "internet") "por internet" else "tocando el botón"
+    private fun nombre(m: String) = if (m == "toque") "tocando el botón" else "clic por código"
 
     /** Primero la manera que funcionó la última vez. */
     private fun ordenMetodos(): List<String> {
@@ -516,7 +514,7 @@ class LoteOneView(
         const val MIN_PAGINAS = 2
         const val DIAS_ATRAS = 15L
         const val ESPERA_VACIA = 8000L
-        val METODOS = listOf("internet", "toque")
+        val METODOS = listOf("toque", "clic")
         /** La manera de abrir Imprimir que funcionó (se recuerda mientras la app esté abierta). */
         @Volatile var metodoBueno: String? = null
     }

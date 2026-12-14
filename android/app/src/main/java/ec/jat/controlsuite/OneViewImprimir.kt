@@ -1,9 +1,16 @@
 package ec.jat.controlsuite
 
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -11,15 +18,19 @@ import java.net.URL
 
 /**
  * Lee lo que abre el botón "Imprimir" de la lista de OneView (13 dic 2026, idea de Jorge).
- * Imprimir abre, en la misma ventana, una página con el egreso completo (Información general, Detalle y
- * No. artículos) que en Chrome además manda a la impresora; dentro de la app no se imprime: se lee.
+ * Cómo es Imprimir (capturas de Jorge 21:38-21:40, v1.0.41): OneView muestra "Procesando", abre una **ventana nueva
+ * en blanco** (about:blank) y ahí carga la página del egreso (Información general, Detalle, No. artículos), que en
+ * Chrome además va a la impresora. Abrir el enlace directo da "Session Expired" (falta ese paso de "Procesando").
+ * Antes la app mandaba esa ventana en blanco a Chrome y se perdía. Ahora la ventana nueva se abre DENTRO de la app,
+ * encima de OneView: en el paquete se lee y se cierra sola; si Jorge toca Imprimir a mano, la ve y la cierra con Atrás.
  * Si alguna vez OneView entrega un PDF (descarga), se descarga con la misma sesión.
- * (Se probó abrirla en una ventana aparte: OneView respondía "Session Expired".)
- * v1.0.40: dos maneras de abrirla. "internet": la app pide la página a OneView con la misma sesión, presentándose
- * como Chrome (sin la marca de app X-Requested-With) y con la lista como página de origen; "toque": un toque de
- * dedo real sobre el botón (no un clic hecho con código). Si OneView responde "Session Expired" se sabe al instante.
  */
-class OneViewImprimir(private val web: WebView, private val lector: String) {
+class OneViewImprimir(
+    private val web: WebView,
+    private val lector: String,
+    private val mostrar: (WebView) -> Unit,
+    private val quitar: (WebView) -> Unit,
+) {
 
     /** Lo que se obtuvo: datos leídos de la página, o el PDF; si nada, el error con lo que se vio. */
     class Captura(val datos: JSONObject?, val pdf: ByteArray?, val error: String?, val expirada: Boolean = false)
@@ -28,14 +39,14 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
     private var fin: ((Captura) -> Unit)? = null
     private var vuelta = 0
     private var leyendo = false
-    /** true si "por internet" llegó a mostrar una página (la ventana ya no está en la lista). */
-    var movioVentana = false
-        private set
+    private var hija: WebView? = null
 
-    /** Empieza a esperar lo que abra "Imprimir" (el clic lo hace quien llama, justo después). */
+    val hijaAbierta get() = hija != null
+
+    /** Empieza a esperar lo que abra "Imprimir" (el toque lo hace quien llama, justo después). */
     fun esperar(listo: (Captura) -> Unit) {
+        cerrarHija()
         leyendo = false
-        movioVentana = false
         fin = listo
         val v = ++vuelta
         ui.postDelayed({ if (v == vuelta) entregar(Captura(null, null, "Imprimir no abrió nada en $ESPERA_S s")) }, ESPERA_S * 1000L)
@@ -47,13 +58,65 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
         val f = fin ?: return
         fin = null
         vuelta++
+        ui.post { cerrarHija() }
         f(c)
     }
 
-    /** Lo llama la ventana de OneView al terminar de cargar una página: si es la de Imprimir, la lee. */
+    /** Cierra la ventana de Imprimir (también con el botón Atrás). */
+    fun cerrarHija() {
+        val h = hija ?: return
+        hija = null
+        try { quitar(h) } catch (e: Exception) { }
+        try { h.stopLoading(); h.destroy() } catch (e: Exception) { }
+    }
+
+    /** Lo llama la ventana de OneView (onCreateWindow): la ventana nueva de Imprimir se abre aquí dentro. */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun ventanaNueva(msg: Message?): Boolean {
+        val transporte = msg?.obj as? WebView.WebViewTransport ?: return false
+        cerrarHija()
+        val h = WebView(web.context)
+        hija = h
+        h.setBackgroundColor(android.graphics.Color.WHITE)
+        val s = h.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.javaScriptCanOpenWindowsAutomatically = true
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        s.allowFileAccess = false
+        s.userAgentString = web.settings.userAgentString
+        CookieManager.getInstance().setAcceptThirdPartyCookies(h, true)
+        h.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = afuera(request?.url)
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (fin != null && url != null && url != "about:blank") leerPagina(h, url, 0)
+            }
+        }
+        h.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView?) { if (fin == null) cerrarHija() }
+        }
+        h.setDownloadListener { url, _, _, _, _ -> if (fin != null) descargar(url) else afuera(Uri.parse(url)) }
+        mostrar(h)
+        transporte.webView = h
+        msg.sendToTarget()
+        return true
+    }
+
+    /** Solo http/https/about/blob/data se quedan dentro; lo demás (whatsapp, mailto…) se abre afuera. */
+    fun afuera(u: Uri?): Boolean {
+        if (u == null) return false
+        if (u.scheme in setOf("http", "https", "about", "blob", "data", "javascript")) return false
+        try { web.context.startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: Exception) { }
+        return true
+    }
+
+    /** Lo llama la ventana de OneView al terminar de cargar: si Imprimir abrió en la misma ventana, la lee. */
     fun paginaCargada(url: String): Boolean {
-        if (fin == null || url.contains("ListaEgresos")) return false
-        leerPagina(url, 0)
+        if (fin == null || hija != null || url == "about:blank" || url.contains("ListaEgresos")) return false
+        leerPagina(web, url, 0)
         return true
     }
 
@@ -65,92 +128,24 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
     }
 
     /** Lee el egreso de la página; se reintenta unos segundos por si la página termina de armarse después. */
-    private fun leerPagina(url: String, intento: Int) {
+    private fun leerPagina(w: WebView, url: String, intento: Int) {
         if (intento == 0) { if (leyendo) return; leyendo = true }
         val v = vuelta
         val js = "(function(){try{window.__JAT_SOLO_EXTRAER=true;\n$lector\n;var r=window.JATOneViewExtraer();" +
             "var b=document.body;r.vi=(document.title||'')+' | '+document.querySelectorAll('tr').length+' filas | '+" +
             "String(b?(b.innerText||b.textContent):'').replace(/\\s+/g,' ').slice(0,160);" +
             "return JSON.stringify(r);}catch(x){return JSON.stringify({ok:false,error:String(x)});}})()"
-        web.evaluateJavascript(js) { crudo ->
+        w.evaluateJavascript(js) { crudo ->
             if (v != vuelta) return@evaluateJavascript
             val r = try { JSONObject(JSONArray("[$crudo]").getString(0)) } catch (e: Exception) { JSONObject() }
             when {
                 r.optBoolean("ok") -> entregar(Captura(r.optJSONObject("datos"), null, null))
                 expirada(r.optString("vi")) -> entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true))
-                intento < REINTENTOS -> ui.postDelayed({ if (v == vuelta) leerPagina(url, intento + 1) }, 700)
+                intento < REINTENTOS -> ui.postDelayed({ if (v == vuelta) leerPagina(w, url, intento + 1) }, 700)
                 else -> entregar(Captura(null, null, "Imprimir abrió una página que no pude leer.\nSe veía: " +
-                    r.optString("vi").ifEmpty { r.optString("error") }))
+                    r.optString("vi").ifEmpty { r.optString("error") } + "\nDirección: " + url.take(120)))
             }
         }
-    }
-
-    /**
-     * Pide la página de Imprimir a OneView sin mover la ventana: misma sesión (cookies), identidad de Chrome, la lista
-     * como página de origen (Referer) y sin la marca de app. Si llega el egreso, se muestra en la ventana y se lee.
-     */
-    fun porInternet(url: String, origen: String, listo: (Captura) -> Unit) {
-        esperar(listo)
-        val v = vuelta
-        val ua = web.settings.userAgentString
-        val cm = CookieManager.getInstance()
-        Thread {
-            var html: String? = null
-            val c: Captura? = try {
-                var dir = url
-                var res: Captura? = null
-                for (salto in 0..4) { // redirecciones a mano, para llevar las cookies en cada una
-                    val con = URL(dir).openConnection() as HttpURLConnection
-                    con.instanceFollowRedirects = false
-                    con.connectTimeout = 20000
-                    con.readTimeout = 30000
-                    con.setRequestProperty("User-Agent", ua)
-                    con.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                    con.setRequestProperty("Accept-Language", "es-EC,es;q=0.9")
-                    con.setRequestProperty("Referer", origen)
-                    cm.getCookie(dir)?.let { con.setRequestProperty("Cookie", it) }
-                    val codigo = con.responseCode
-                    con.headerFields["Set-Cookie"]?.forEach { cm.setCookie(dir, it) } // la sesión sigue igual en la ventana
-                    if (codigo in 300..399 && con.getHeaderField("Location") != null) {
-                        dir = URL(URL(dir), con.getHeaderField("Location")).toString()
-                        con.disconnect()
-                        continue
-                    }
-                    val bytes = (if (codigo >= 400) con.errorStream else con.inputStream)?.use { it.readBytes() } ?: ByteArray(0)
-                    val tipo = con.contentType ?: ""
-                    con.disconnect()
-                    res = when {
-                        bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "%PDF" -> Captura(null, bytes, null)
-                        else -> {
-                            val t = texto(bytes, tipo)
-                            if (expirada(t)) Captura(null, null, "OneView respondió Session Expired (por internet)", expirada = true)
-                            else { html = t; null }
-                        }
-                    }
-                    break
-                }
-                res
-            } catch (e: Exception) {
-                Captura(null, null, "No se pudo pedir la página: " + (e.message ?: e.javaClass.simpleName))
-            }
-            cm.flush()
-            ui.post {
-                if (v != vuelta) return@post
-                val h = html
-                if (c != null || h == null) { entregar(c ?: Captura(null, null, "OneView no respondió")); return@post }
-                // se muestra la página que llegó (con su dirección real) y se lee como si se hubiera abierto
-                leyendo = false
-                movioVentana = true
-                web.loadDataWithBaseURL(url, h, "text/html", "UTF-8", url)
-                ui.postDelayed({ if (v == vuelta) leerPagina(url, 0) }, 900)
-            }
-        }.start()
-    }
-
-    private fun texto(b: ByteArray, tipo: String): String {
-        val cs = Regex("charset=([\\w-]+)", RegexOption.IGNORE_CASE).find(tipo)?.groupValues?.get(1)
-            ?: Regex("charset=[\"']?([\\w-]+)", RegexOption.IGNORE_CASE).find(String(b, 0, minOf(b.size, 2048), Charsets.ISO_8859_1))?.groupValues?.get(1)
-        return try { String(b, charset(cs ?: "UTF-8")) } catch (e: Exception) { String(b, Charsets.UTF_8) }
     }
 
     /** Descarga con la misma sesión (cookies) y la misma identidad de navegador que la ventana de OneView. */
@@ -177,9 +172,8 @@ class OneViewImprimir(private val web: WebView, private val lector: String) {
     }
 
     companion object {
-        fun expirada(t: String) = Regex("session expired|invalid or expired session", RegexOption.IGNORE_CASE).containsMatchIn(t)
-
-        const val ESPERA_S = 25
+        const val ESPERA_S = 30
         const val REINTENTOS = 12
+        fun expirada(t: String) = Regex("session expired|invalid or expired session", RegexOption.IGNORE_CASE).containsMatchIn(t)
     }
 }
