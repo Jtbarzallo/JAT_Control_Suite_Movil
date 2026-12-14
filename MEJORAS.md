@@ -470,6 +470,17 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       (con su **No. comprobante**); 2) por cada una abre la lista desde cero, escribe su No. comprobante en la Búsqueda,
       toca Buscar y luego **Imprimir en la misma ventana**, y lee la página del egreso. Se quitó la ventana aparte
       (onCreateWindow): código más corto. Prueba con una copia de la página de Imprimir real (Camper Navaja Victorinox).
+- [ ] **v1.0.40 (13 dic, capturas 20:38 y 20:41): seguía "Session Expired"** con la lista desde cero. El botón real es
+      `<a title="Imprimir" id="lln634" href="/OneView/Inventario/miu284.do?sp=lpage91&link=lln634&orig=I559F6G&…">` (un
+      enlace normal), y el clic hecho con código no sirvió ni en la misma ventana ni en una aparte. Ahora:
+      - La app **ubica** el Imprimir de la fila sin tocarlo (UBICAR) y prueba dos maneras, de la que no mueve la ventana
+        a la que sí; la que funcione se **recuerda** para los siguientes egresos:
+        1. **Por internet:** pide la página con la misma sesión, presentándose como Chrome, **sin la marca de app**
+           (X-Requested-With) y con la lista como página de origen; si llega el egreso, lo muestra y lo lee.
+        2. **Toque de dedo real** (MotionEvent) en el centro del botón, como cuando Jorge lo toca.
+      - "Session Expired" se detecta **al instante** (antes esperaba ~8 s leyendo) y pasa a la otra manera.
+      - Si ninguna funciona, el aviso dice qué respondió cada manera y muestra el **enlace completo** del botón.
+      - Pruebas: `oneview_lote.test.js` (36), con el botón tal como es en OneView.
 
 ## Historial de esta lista
 

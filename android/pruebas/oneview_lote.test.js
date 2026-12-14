@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 const kt = fs.readFileSync(path.join(__dirname, '../app/src/main/java/ec/jat/controlsuite/OneViewLote.kt'), 'utf8');
 const lector = fs.readFileSync(path.join(__dirname, '../../oneview/jat-oneview.js'), 'utf8');
 const js = n => kt.split('const val ' + n + ' = """')[1].split('"""')[0];
-const FILTRAR = js('FILTRAR'), LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), IMPRIMIR = js('IMPRIMIR');
+const FILTRAR = js('FILTRAR'), LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), UBICAR = js('UBICAR');
 let fallas = 0;
 function ok(c, m) { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallas++; }
 
@@ -22,7 +22,7 @@ const PAG2 = [
 function fila(e, i) {
   return `<tr><td><input type=checkbox></td><td>${26193100 + i}</td><td>${e[0].replace(/-/g, '-<br>')}</td><td>12/12/2026</td><td>${e[1]}</td><td>${e[2]}</td><td></td><td>${e[3]}</td><td>${e[4]}</td>
   <td><a href="#" onclick="toques.push('editar');return false">Editar</a></td><td><a href="#" onclick="toques.push('eliminar');return false">Eliminar</a></td>
-  <td><a href="#" onclick="mostrar(${i});return false">Detalles</a></td><td><a href="#" class="imp" onclick="toques.push('imprimir:${e[0]}');return false">Imprimir</a></td>
+  <td><a href="#" onclick="mostrar(${i});return false">Detalles</a></td><td><a title="Imprimir" id="lln634" href="/OneView/Inventario/miu284.do?sp=lpage91&link=lln634&orig=I559F6G&fila=${i}" onclick="toques.push('imprimir:${e[0]}');return false">Imprimir</a></td>
   <td><a href="#" onclick="toques.push('conta');return false">Contabilizacion</a></td></tr>`;
 }
 function pagina(lista, opciones) {
@@ -36,7 +36,7 @@ function pagina(lista, opciones) {
   <div><b>Concepto</b><div id=con></div><b>Observaciones</b></div>
   <div>Detalle<table id=det><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr></table>
   <table><tr><td>No. artículos</td></tr><tr><td id=tot></td></tr></table></div></div>`;
-  const dom = new JSDOM(html, { runScripts: 'dangerously' });
+  const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'http://oneview.lavictoria.ec:8080/OneView/Inventario/ListaEgresosTransferencia.do?sp=lpage98&orig=I559F6G' });
   const w = dom.window;
   w.toques = []; w.lista = lista; w.pendiente = null;
   // jsdom no calcula tamaños: "a la vista" = el modal no está oculto
@@ -79,13 +79,16 @@ ok(listar(w, { numero: '13' }).filas.length === 0, 'un número que no existe no 
 r = listar(w, { secs: ['EGR-007-001-101-000007503', 'EGR-001-001-101-000025086'] });
 ok(r.filas.length === 2 && r.filas.map(f => f.sec).join() === 'EGR-007-001-101-000007503,EGR-001-001-101-000025086', 'REINTENTAR: busca solo los que fallaron');
 
-// ---- Imprimir
-const imprimir = (w, sec) => JSON.parse(correr(w, IMPRIMIR.replace('(SEC)', '(' + JSON.stringify(sec) + ')')));
+// ---- Imprimir (v1.0.40): se ubica SIN tocar; la app lo abre por internet o con un toque de dedo real
+const ubicar = (w, sec) => JSON.parse(correr(w, UBICAR.replace('(SEC)', '(' + JSON.stringify(sec) + ')')));
 w = pagina(EGRESOS);
-r = imprimir(w, 'EGR-005-001-101-000008327');
-ok(r.r === 'ok' && w.toques.join() === 'imprimir:EGR-005-001-101-000008327', 'toca SOLO Imprimir de esa fila (nunca Editar, Eliminar, Detalles ni Contabilización)');
-ok(/Imprimir/.test(r.html) && /onclick/.test(r.html), 'devuelve cómo es el botón (para el aviso si falla)');
-ok(imprimir(w, 'EGR-999').r === 'no-fila', 'fila que no existe → avisa, no toca nada');
+r = ubicar(w, 'EGR-005-001-101-000008327');
+ok(r.r === 'ok' && w.toques.length === 0, 'ubica Imprimir de esa fila sin tocar nada (ni Editar, Eliminar, Detalles ni Contabilización)');
+ok(r.href === 'http://oneview.lavictoria.ec:8080/OneView/Inventario/miu284.do?sp=lpage91&link=lln634&orig=I559F6G&fila=0', 'devuelve el enlace completo de ESA fila (' + r.href.slice(-30) + ')');
+ok(ubicar(w, 'EGR-007-001-101-000007503').href.endsWith('fila=1'), 'otra fila → su propio enlace');
+ok(/title="Imprimir"/.test(r.html) && /onclick/.test(r.html) && typeof r.x === 'number' && typeof r.y === 'number' && r.ancho > 0, 'devuelve cómo es el botón y dónde está (para el toque)');
+ok(/ListaEgresos/.test(r.origen), 'la página de origen es la lista');
+ok(ubicar(w, 'EGR-999').r === 'no-fila', 'fila que no existe → avisa, no toca nada');
 
 // ---- páginas y sesión
 w = pagina(EGRESOS);

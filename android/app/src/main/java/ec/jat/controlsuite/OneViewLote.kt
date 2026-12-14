@@ -177,8 +177,11 @@ object OneViewLoteJS {
 })()
 """
 
-    /** Toca "Imprimir" de la fila con ese secuencial (nada más). Devuelve también cómo es el botón, por si falla. */
-    const val IMPRIMIR = """
+    /**
+     * Busca el "Imprimir" de la fila SIN tocarlo (v1.0.40): lo pone a la vista y devuelve su enlace completo, cómo es
+     * el botón y dónde está en la pantalla (para el toque de dedo real). x, y y ancho en px de la parte visible.
+     */
+    const val UBICAR = """
 (function(sec){
   function docs(w, l){ try { l.push(w.document); } catch(e) { return l; } for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], l); return l; }
   var todos = docs(window, []);
@@ -191,15 +194,24 @@ object OneViewLoteJS {
       if (!igual) continue;
       var ls = tr.querySelectorAll('a,button,input[type=button],span[onclick]');
       for (var q = 0; q < ls.length; q++) {
-        if (!/^imprimir$/i.test(String(ls[q].textContent || ls[q].value || '').replace(/\s+/g, ' ').trim())) continue;
-        var html = ls[q].outerHTML.replace(/\s+/g, ' ').slice(0, 220);
-        ls[q].click();
-        return JSON.stringify({r:'ok', html: html});
+        var b = ls[q];
+        if (!/^imprimir$/i.test(String(b.textContent || b.value || '').replace(/\s+/g, ' ').trim())) continue;
+        try { b.scrollIntoView({block: 'center', inline: 'center'}); } catch (x) { try { b.scrollIntoView(); } catch (y) {} }
+        var c = b.getBoundingClientRect(), x = c.left + c.width / 2, y = c.top + c.height / 2;
+        // si está dentro de un marco, se suma dónde está el marco
+        for (var w = b.ownerDocument.defaultView; w && w !== window.top; w = w.parent) {
+          try { var m = w.frameElement.getBoundingClientRect(); x += m.left; y += m.top; } catch (z) { break; }
+        }
+        var vv = window.visualViewport;
+        if (vv) { x -= vv.offsetLeft; y -= vv.offsetTop; }
+        return JSON.stringify({r: 'ok', href: b.href || b.getAttribute('href') || '', target: b.getAttribute('target') || '',
+          html: b.outerHTML.replace(/\s+/g, ' ').slice(0, 900), x: x, y: y, ancho: vv ? vv.width : window.innerWidth,
+          alto: vv ? vv.height : window.innerHeight, origen: b.ownerDocument.URL});
       }
-      return JSON.stringify({r:'sin-imprimir'});
+      return JSON.stringify({r: 'sin-imprimir'});
     }
   }
-  return JSON.stringify({r:'no-fila'});
+  return JSON.stringify({r: 'no-fila'});
 })(SEC)
 """
 
@@ -207,7 +219,7 @@ object OneViewLoteJS {
     fun filtrar(desde: String, hasta: String, limpiar: Boolean, comp: String = "") = FILTRAR.replace("(DESDE, HASTA, LIMPIAR, COMP)",
         "(" + JSONObject.quote(desde) + ", " + JSONObject.quote(hasta) + ", " + limpiar + ", " + JSONObject.quote(comp) + ")")
     fun listar(filtro: JSONObject) = LISTAR.replace("(FILTRO)", "(" + filtro.toString() + ")")
-    fun imprimir(sec: String) = IMPRIMIR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
+    fun ubicar(sec: String) = UBICAR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
 }
 
 /**
@@ -373,7 +385,8 @@ class LoteOneView(
     }
 
     /** Pone fechas y el No. comprobante de la fila, toca Buscar y, cuando la fila aparece, toca su Imprimir. */
-    private fun buscarFila(lista: List<JSONObject>, i: Int, hasta: Long, buscada: Boolean) {
+    private fun buscarFila(lista: List<JSONObject>, i: Int, hasta: Long, buscada: Boolean,
+                           metodos: List<String> = ordenMetodos(), probados: List<String> = emptyList()) {
         val fila = lista[i]
         val sec = fila.optString("sec")
         js(OneViewLoteJS.listar(JSONObject().put("secs", JSONArray().put(sec)))) { texto ->
@@ -384,43 +397,104 @@ class LoteOneView(
                     if (reingresos >= 3) { terminar("OneView cerró la sesión. Vuelve a intentar."); return@js }
                     reingresos++
                     alReentrar()
-                    luego(4000) { buscarFila(lista, i, ahora() + ESPERA_LISTA + 15000, buscada = false) }
+                    luego(4000) { buscarFila(lista, i, ahora() + ESPERA_LISTA + 15000, false, metodos, probados) }
                 }
-                vista && buscada -> imprimirFila(lista, i)
+                vista && buscada -> imprimirFila(lista, i, metodos, probados)
                 !buscada -> js(OneViewLoteJS.filtrar(fechas.first, fechas.second, true, fila.optString("comp"))) { t ->
                     when (json(t).optString("r")) {
-                        "ok" -> luego(1500) { buscarFila(lista, i, ahora() + ESPERA_PAGINA, buscada = true) }
-                        "ya" -> buscarFila(lista, i, hasta, buscada = true)
-                        else -> if (ahora() < hasta) luego(PASO) { buscarFila(lista, i, hasta, false) }
+                        "ok" -> luego(1500) { buscarFila(lista, i, ahora() + ESPERA_PAGINA, true, metodos, probados) }
+                        "ya" -> buscarFila(lista, i, hasta, true, metodos, probados)
+                        else -> if (ahora() < hasta) luego(PASO) { buscarFila(lista, i, hasta, false, metodos, probados) }
                             else anotar(lista, i, Leido(fila, null, null, "No encontré la Búsqueda de OneView"))
                     }
                 }
-                ahora() < hasta -> luego(PASO) { buscarFila(lista, i, hasta, buscada) }
+                ahora() < hasta -> luego(PASO) { buscarFila(lista, i, hasta, buscada, metodos, probados) }
                 else -> anotar(lista, i, Leido(fila, null, null, "No apareció al buscar su No. comprobante (${fila.optString("comp").ifEmpty { "sin número" }})"))
             }
         }
     }
 
-    private fun imprimirFila(lista: List<JSONObject>, i: Int) {
+    /**
+     * v1.0.40 (13 dic, capturas 20:38 y 20:41: seguía "Session Expired"): se prueban maneras de abrir Imprimir, de la
+     * que no mueve la ventana a la que sí; la que funcione se recuerda para los siguientes. Si OneView responde
+     * "Session Expired", se pasa al instante a la siguiente manera (sin esperar).
+     *  - internet: pide la página con la misma sesión, como Chrome y con la lista como origen (la ventana no se mueve);
+     *  - toque: un toque de dedo real sobre el botón (lo que haría Jorge).
+     */
+    private fun imprimirFila(lista: List<JSONObject>, i: Int, metodos: List<String> = ordenMetodos(), probados: List<String> = emptyList()) {
         val fila = lista[i]
         val sec = fila.optString("sec")
-        var boton = ""
-        impresora.esperar { c ->
-            anotar(lista, i, when {
-                c.datos != null -> Leido(fila, conFila(c.datos, fila), null, null)
-                c.pdf != null -> {
-                    // el PDF queda como archivo en la carpeta que OneSync sube a OneDrive
-                    Archivos.escribirEnCarpeta(web.context, "PDF Egresos/$sec.pdf", c.pdf)
-                    Leido(fila, null, c.pdf, null)
+        if (metodos.isEmpty()) {
+            anotar(lista, i, Leido(fila, null, null, "No pude abrir Imprimir. Probé:\n• " +
+                probados.joinToString("\n• ") + "\nBotón: $ultimoBoton"))
+            return
+        }
+        val metodo = metodos.first()
+        js(OneViewLoteJS.ubicar(sec)) { t ->
+            val u = json(t)
+            if (u.optString("r") != "ok") {
+                anotar(lista, i, Leido(fila, null, null, if (u.optString("r") == "sin-imprimir") "No tiene botón Imprimir" else "No encontré la fila"))
+                return@js
+            }
+            ultimoBoton = u.optString("html") + "\nEnlace: " + u.optString("href") + if (u.optString("target").isNotEmpty()) "\nAbre en: " + u.optString("target") else ""
+            val listo: (OneViewImprimir.Captura) -> Unit = { c ->
+                when {
+                    c.datos != null -> { metodoBueno = metodo; anotar(lista, i, Leido(fila, conFila(c.datos, fila), null, null)) }
+                    c.pdf != null -> {
+                        metodoBueno = metodo
+                        // el PDF queda como archivo en la carpeta que OneSync sube a OneDrive
+                        Archivos.escribirEnCarpeta(web.context, "PDF Egresos/$sec.pdf", c.pdf)
+                        anotar(lista, i, Leido(fila, null, c.pdf, null))
+                    }
+                    c.expirada || metodos.size > 1 -> {
+                        val resto = metodos.drop(1)
+                        val hechos = probados + "${nombre(metodo)}: ${if (c.expirada) "Session Expired" else c.error}"
+                        if (resto.isEmpty()) imprimirFila(lista, i, resto, hechos)
+                        else {
+                            progreso("Probando otra manera de abrir Imprimir (${nombre(resto.first())})…")
+                            // "internet" no movió la ventana; tras un toque fallido hay que volver a la lista
+                            if (metodo == "internet" && !impresora.movioVentana) imprimirFila(lista, i, resto, hechos)
+                            else { web.loadUrl(OneView.EGRESOS); luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, resto, hechos) } }
+                        }
+                    }
+                    else -> anotar(lista, i, Leido(fila, null, null, c.error + "\nBotón: $ultimoBoton"))
                 }
-                else -> Leido(fila, null, null, c.error + if (boton.isNotEmpty()) "\nBotón: $boton" else "")
-            })
+            }
+            val href = u.optString("href")
+            when {
+                metodo == "internet" && href.startsWith("http") -> impresora.porInternet(href, u.optString("origen").ifEmpty { web.url ?: OneView.EGRESOS }, listo)
+                metodo == "internet" -> imprimirFila(lista, i, metodos.drop(1), probados + "por internet: el botón no tiene enlace")
+                else -> {
+                    impresora.esperar(listo)
+                    luego(350) { tocar(u) } // tras ponerlo a la vista
+                }
+            }
         }
-        js(OneViewLoteJS.imprimir(sec)) { t ->
-            val r = json(t)
-            boton = r.optString("html")
-            if (r.optString("r") != "ok") impresora.cancelar(if (r.optString("r") == "sin-imprimir") "No tiene botón Imprimir" else "No encontré la fila")
-        }
+    }
+
+    private var ultimoBoton = ""
+
+    private fun nombre(m: String) = if (m == "internet") "por internet" else "tocando el botón"
+
+    /** Primero la manera que funcionó la última vez. */
+    private fun ordenMetodos(): List<String> {
+        val bueno = metodoBueno
+        return if (bueno != null) listOf(bueno) + METODOS.filter { it != bueno } else METODOS
+    }
+
+    /** Toque de dedo real (MotionEvent) en el centro del botón, ya puesto a la vista por UBICAR. */
+    private fun tocar(u: JSONObject) {
+        val escala = web.width / u.optDouble("ancho", web.width.toDouble()).coerceAtLeast(1.0)
+        val x = (u.optDouble("x") * escala).toFloat()
+        val y = (u.optDouble("y") * escala).toFloat()
+        if (x < 0 || y < 0 || x > web.width || y > web.height) { impresora.cancelar("El botón Imprimir quedó fuera de la pantalla"); return }
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val abajo = android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
+        web.dispatchTouchEvent(abajo); abajo.recycle()
+        web.postDelayed({
+            val arriba = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), android.view.MotionEvent.ACTION_UP, x, y, 0)
+            web.dispatchTouchEvent(arriba); arriba.recycle()
+        }, 80)
     }
 
     /** Número, fecha, origen y destino siempre de la fila de la lista. */
@@ -442,5 +516,8 @@ class LoteOneView(
         const val MIN_PAGINAS = 2
         const val DIAS_ATRAS = 15L
         const val ESPERA_VACIA = 8000L
+        val METODOS = listOf("internet", "toque")
+        /** La manera de abrir Imprimir que funcionó (se recuerda mientras la app esté abierta). */
+        @Volatile var metodoBueno: String? = null
     }
 }
