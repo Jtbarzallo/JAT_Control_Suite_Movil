@@ -2235,6 +2235,32 @@
         return productos;
     }
 
+    // Texto de un PDF de egreso, línea por línea (13 dic 2026: separado para leer también los PDF de OneView en paquete)
+    async function textoDePDF(data) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const pdf = await pdfjsLib.getDocument({ data }).promise;
+        let texto = '';
+        for (let n = 1; n <= pdf.numPages; n++) {
+            const page = await pdf.getPage(n);
+            const content = await page.getTextContent();
+            let lastY = null;
+            let line = '';
+            const items = content.items.map(it => ({ str: it.str, x: it.transform[4], y: Math.round(it.transform[5]) }))
+                .sort((a,b) => b.y - a.y || a.x - b.x);
+            for (const it of items) {
+                if (lastY === null || Math.abs(it.y - lastY) <= 2) {
+                    line += (line ? ' ' : '') + it.str;
+                } else {
+                    texto += line + '\n';
+                    line = it.str;
+                }
+                lastY = it.y;
+            }
+            if (line) texto += line + '\n';
+        }
+        return { texto, paginas: pdf.numPages };
+    }
+
     async function leerPDFSeleccionado() {
         const input = document.getElementById('pdfEgresoInput');
         const status = document.getElementById('pdfStatus');
@@ -2244,29 +2270,9 @@
         try {
             status.innerText = 'Leyendo PDF...';
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-            const data = await file.arrayBuffer();
-            const pdf = await pdfjsLib.getDocument({ data }).promise;
-            let texto = '';
-            for (let n = 1; n <= pdf.numPages; n++) {
-                const page = await pdf.getPage(n);
-                const content = await page.getTextContent();
-                let lastY = null;
-                let line = '';
-                const items = content.items.map(it => ({ str: it.str, x: it.transform[4], y: Math.round(it.transform[5]) }))
-                    .sort((a,b) => b.y - a.y || a.x - b.x);
-                for (const it of items) {
-                    if (lastY === null || Math.abs(it.y - lastY) <= 2) {
-                        line += (line ? ' ' : '') + it.str;
-                    } else {
-                        texto += line + '\n';
-                        line = it.str;
-                    }
-                    lastY = it.y;
-                }
-                if (line) texto += line + '\n';
-            }
+            const { texto, paginas } = await textoDePDF(await file.arrayBuffer());
             document.getElementById('tablaEgresoInput').value = texto;
-            status.innerText = `PDF leído: ${file.name} (${pdf.numPages} páginas)`;
+            status.innerText = `PDF leído: ${file.name} (${paginas} páginas)`;
             procesarTablaPegada();
         } catch (e) {
             console.error(e);
@@ -10882,7 +10888,7 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
 
   function recibir(d) {
     try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { aviso('❌ Los datos de OneView llegaron dañados. Vuelve a importar.', 'error'); return false; }
-    if (d && d.jatOneViewLote && Array.isArray(d.egresos)) return recibirLote(d.egresos);
+    if (d && d.jatOneViewLote) return recibirLote(d.egresos || [], d.pdfs || []);
     if (!d || !d.jatOneView || !Array.isArray(d.productos) || !d.productos.length) { aviso('❌ El egreso de OneView llegó vacío. Abre el egreso con la lista de productos y vuelve a importar.', 'error'); return false; }
     if (typeof cargarVistaNuevoEgreso !== 'function' || typeof procesarTablaPegada !== 'function') { aviso('Esta versión no puede abrir egresos de OneView', 'error'); return false; }
     try { const vm = document.getElementById('verificadorModal'); if (vm && vm.style.display === 'flex' && typeof cerrarVerificador === 'function') cerrarVerificador(); } catch (_) { }
@@ -10902,7 +10908,7 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
 
   // Paquete de egresos LISTO traídos de la lista de OneView (13 dic 2026): cada uno se guarda como siempre
   // (mismo nombre, mismo respaldo, conserva el avance si ya existía) y al final se vuelve a Inicio.
-  function recibirLote(lista) {
+  function recibirLote(lista, pdfs) {
     // 13 dic 2026 (pedido de Jorge): cada egreso del paquete se escribe en la carpeta de trabajo
     // (APK: Descargas › JAT Control Suite › Egresos, Backups, Reportes; OneSync la sube a OneDrive).
     // Antes solo quedaba el archivo del último egreso, porque el guardado en carpeta guarda el egreso abierto.
@@ -10919,6 +10925,20 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
         if (!recibir(e)) { malos.push(sec); continue; }
         ok++;
         if (await guardarEnCarpeta()) enCarpeta++;
+      }
+      // PDF de "Imprimir" (13 dic 2026): se leen con el mismo lector que el PDF compartido por WhatsApp
+      for (const p of (pdfs || [])) {
+        try {
+          if (typeof textoDePDF !== 'function' || !window.pdfjsLib) throw new Error('sin lector PDF');
+          const { texto } = await textoDePDF(await (await fetch(p.url)).arrayBuffer());
+          if (typeof cargarVistaNuevoEgreso === 'function') cargarVistaNuevoEgreso(false);
+          document.getElementById('tablaEgresoInput').value = texto;
+          procesarTablaPegada();
+          const abierto = (typeof currentEgreso !== 'undefined' && currentEgreso && currentEgreso.secuencial) || '';
+          if (p.sec && abierto !== p.sec) { malos.push(p.sec + ' (el PDF trae otro número: ' + (abierto || 'ninguno') + ')'); continue; }
+          ok++;
+          if (await guardarEnCarpeta()) enCarpeta++;
+        } catch (e) { malos.push((p.sec || p.nombre || 'PDF') + ' (no se pudo leer el PDF)'); }
       }
       window.__jatUltimoRespaldoTotal = 0; // y el respaldo con todos los egresos (Config/HAT_EGRESOS_RESPALDO.json)
       await guardarEnCarpeta();

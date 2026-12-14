@@ -1,12 +1,12 @@
-// Prueba de "Traer todos los LISTO" (OneViewLote.kt + JATOneViewDetalle de oneview/jat-oneview.js)
+// Prueba de "Traer todos los LISTO de RICAURTE" (OneViewLote.kt: lista, fechas, páginas e Imprimir)
 // con una copia simulada de la lista "Egreso por transferencia" de OneView (13 dic 2026).
 // Uso: NODE_PATH=<carpeta con jsdom>/node_modules node android/pruebas/oneview_lote.test.js
 const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 const kt = fs.readFileSync(path.join(__dirname, '../app/src/main/java/ec/jat/controlsuite/OneViewLote.kt'), 'utf8');
 const lector = fs.readFileSync(path.join(__dirname, '../../oneview/jat-oneview.js'), 'utf8');
 const js = n => kt.split('const val ' + n + ' = """')[1].split('"""')[0];
-const FILTRAR = js('FILTRAR'), LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), ABRIR = js('ABRIR'), CERRAR = js('CERRAR');
-let fallas = 0, dom0;
+const FILTRAR = js('FILTRAR'), LISTAR = js('LISTAR'), SIGUIENTE = js('SIGUIENTE'), IMPRIMIR = js('IMPRIMIR');
+let fallas = 0;
 function ok(c, m) { console.log((c ? 'OK   ' : 'FALLA') + ' ' + m); if (!c) fallas++; }
 
 const EGRESOS = [
@@ -22,7 +22,7 @@ const PAG2 = [
 function fila(e, i) {
   return `<tr><td>${e[0].replace(/-/g, '-<br>')}</td><td>12/12/2026</td><td>${e[1]}</td><td>${e[2]}</td><td></td><td>${e[3]}</td><td>${e[4]}</td>
   <td><a href="#" onclick="toques.push('editar');return false">Editar</a></td><td><a href="#" onclick="toques.push('eliminar');return false">Eliminar</a></td>
-  <td><a href="#" onclick="mostrar(${i});return false">Detalles</a></td><td><a href="#" onclick="toques.push('imprimir');return false">Imprimir</a></td>
+  <td><a href="#" onclick="mostrar(${i});return false">Detalles</a></td><td><a href="#" class="imp" onclick="toques.push('imprimir:${e[0]}');return false">Imprimir</a></td>
   <td><a href="#" onclick="toques.push('conta');return false">Contabilizacion</a></td></tr>`;
 }
 function pagina(lista, opciones) {
@@ -56,8 +56,6 @@ function pagina(lista, opciones) {
 }
 const correr = (w, s) => w.eval(s);
 const listar = (w, f) => JSON.parse(correr(w, LISTAR.replace('(FILTRO)', '(' + JSON.stringify(f) + ')')));
-const abrir = (w, sec) => correr(w, ABRIR.replace('(SEC)', '(' + JSON.stringify(sec) + ')'));
-const leer = w => JSON.parse(correr(w, '(function(){window.__JAT_SOLO_EXTRAER=true;\n' + lector + '\n;return JSON.stringify(window.JATOneViewDetalle());})()'));
 
 // ---- lista
 let w = pagina(EGRESOS);
@@ -66,10 +64,12 @@ ok(r.r === 'ok' && r.todas === 4, 'lee las 4 filas de la lista');
 ok(r.filas.length === 3 && r.filas.every(f => f.evento === 'LISTO'), 'se queda solo con los 3 que dicen LISTO (no el PASA A INGRESO)');
 ok(r.filas[0].sec === 'EGR-005-001-101-000008327' && r.filas[0].origen === 'MONAY SHOPPING' && r.filas[0].destino === 'RICAURTE',
   'secuencial completo (aunque venga partido en renglones), origen y destino');
-ok(r.filas[0].concepto === 'SOLICITA FERNANDO BACULIMA' && r.filas[0].fecha === '12/12/2026' && r.filas[0].detalles, 'concepto, fecha y botón Detalles');
+ok(r.filas[0].concepto === 'SOLICITA FERNANDO BACULIMA' && r.filas[0].fecha === '12/12/2026' && r.filas[0].imprimir, 'concepto, fecha y botón Imprimir');
 ok(r.hayMas === true && r.pagina === '1' && r.firma === 'EGR-005-001-101-000008327', 'sabe que hay página siguiente y en qué página está');
 ok(listar(pagina(EGRESOS, { ultima: true }), { evento: 'LISTO' }).hayMas === false, 'en la última página no sigue');
 
+r = listar(w, { evento: 'LISTO', origen: 'RICAURTE' });
+ok(r.filas.length === 1 && r.filas[0].sec === 'EGR-001-001-101-000025085' && r.filas[0].imprimir, 'LISTO y que salen de RICAURTE: solo 1 (no los que llegan a Ricaurte ni los PASA A INGRESO)');
 r = listar(w, { numero: '8327' });
 ok(r.filas.length === 1 && r.filas[0].sec === 'EGR-005-001-101-000008327', 'buscar por número 8327 → solo esa fila');
 r = listar(w, { numero: '25086' });
@@ -79,45 +79,13 @@ ok(listar(w, { numero: '13' }).filas.length === 0, 'un número que no existe no 
 r = listar(w, { secs: ['EGR-007-001-101-000007503', 'EGR-001-001-101-000025086'] });
 ok(r.filas.length === 2 && r.filas.map(f => f.sec).join() === 'EGR-007-001-101-000007503,EGR-001-001-101-000025086', 'REINTENTAR: busca solo los que fallaron');
 
-// ---- Detalles
-ok(abrir(w, 'EGR-005-001-101-000008327') === 'ok' && w.toques.join() === 'detalles', 'abre SOLO Detalles (nunca Editar, Eliminar, Imprimir ni Contabilización)');
-let d = leer(w);
-ok(d.ok && d.productos.length === 1 && d.productos[0].codigo === '059320241123' && d.productos[0].cantidad === 1, 'lee el producto de la ventanita');
-ok(d.totalDocumento === 1 && d.concepto === 'SOLICITA FERNANDO BACULIMA', 'lee No. artículos y el concepto de la ventanita');
-ok(correr(w, CERRAR) === 'ok' && w.toques.includes('cerrar'), 'cierra la ventanita con la ✖');
-ok(leer(w).ok === false, 'con la ventanita cerrada no lee nada viejo');
-const firma1 = d.firma;
-abrir(w, 'EGR-007-001-101-000007503'); d = leer(w);
-ok(d.productos.length === 2 && d.productos[1].codigo === '2025122409004GD' && d.totalLeido === 7 && d.firma !== firma1, 'el segundo egreso: 2 productos, código con letras, 7 artículos');
-ok(abrir(w, 'EGR-999') === 'no-fila', 'fila que no existe → avisa, no toca nada');
-
-// ventanita que tarda en cargar (OneView lento): primero se ve vacía, luego llega
-w = pagina(EGRESOS, { lento: true });
-abrir(w, 'EGR-005-001-101-000008327');
-ok(leer(w).ok === false, 'ventanita abierta pero aún sin productos → espera');
-w.eval('pintar(pendiente)');
-ok(leer(w).ok === true, 'cuando llegan los productos, los lee');
-
-// la tabla de la lista no se confunde con productos (el secuencial parece un código)
+// ---- Imprimir
+const imprimir = (w, sec) => JSON.parse(correr(w, IMPRIMIR.replace('(SEC)', '(' + JSON.stringify(sec) + ')')));
 w = pagina(EGRESOS);
-ok(leer(w).ok === false, 'sin ventanita abierta, la lista de egresos no se lee como productos');
-
-// ---- OneView real puede variar: encabezado y productos en tablas distintas, o una ventanita oculta por cada fila
-dom0 = new JSDOM(`<table><tr><th>Secuencial</th></tr></table>
-  <div id=a style="display:none"><table><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr>
-    <tr><td>999999999999</td><td>OCULTO</td><td>UNIDAD</td><td>X</td><td>9.00</td></tr></table></div>
-  <div id=b><div>Concepto</div><div>PEDIDO LOCAL</div><div>Observaciones</div>
-    <table><thead><tr><th>Código de barras</th><th>Producto</th><th>Unidad</th><th>Bodega</th><th>Cantidad</th></tr></thead></table>
-    <table><tbody><tr><td>059320241123</td><td>PARLANTE</td><td>UNIDAD</td><td>RICAURTE</td><td>2.00</td></tr></tbody></table>
-    <table><tr><td>No. artículos</td></tr><tr><td>2.00</td></tr></table></div>`, { runScripts: 'dangerously' });
-dom0.window.Element.prototype.getClientRects = function () {
-  for (let e = this; e; e = e.parentElement) if (e.style && e.style.display === 'none') return [];
-  return [1];
-};
-d = leer(dom0.window);
-ok(d.ok && d.productos.length === 1 && d.productos[0].producto === 'PARLANTE' && d.totalDocumento === 2,
-  'encabezado y productos en tablas separadas: lee solo la ventanita visible (no la oculta)');
-ok(d.concepto === 'PEDIDO LOCAL', 'concepto de la ventanita visible');
+r = imprimir(w, 'EGR-005-001-101-000008327');
+ok(r.r === 'ok' && w.toques.join() === 'imprimir:EGR-005-001-101-000008327', 'toca SOLO Imprimir de esa fila (nunca Editar, Eliminar, Detalles ni Contabilización)');
+ok(/Imprimir/.test(r.html) && /onclick/.test(r.html), 'devuelve cómo es el botón (para el aviso si falla)');
+ok(imprimir(w, 'EGR-999').r === 'no-fila', 'fila que no existe → avisa, no toca nada');
 
 // ---- páginas y sesión
 w = pagina(EGRESOS);

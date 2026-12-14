@@ -7,13 +7,17 @@ import org.json.JSONObject
 /**
  * Traer egresos desde la lista de OneView (13 dic 2026).
  * Lee la tabla de "Egreso por transferencia" (Secuencial, Fecha, Bodega origen, Bodega destino, Concepto, Evento),
- * se queda con los que dicen LISTO (o con el número que buscó Jorge), abre "Detalles" de cada uno (ventanita solo
- * para ver), lee sus productos con oneview/jat-oneview.js y la cierra. Nunca toca Editar, Eliminar, Imprimir ni
+ * se queda con los que dicen LISTO y salen de RICAURTE (o con el número que buscó Jorge) y toca "Imprimir" de cada
+ * uno: OneViewImprimir atrapa el PDF o la página de impresión. Nunca toca Editar, Eliminar, Detalles ni
  * Contabilización. Los scripts se prueban fuera del teléfono con android/pruebas/oneview_lote.test.js.
+ * (Detalles se quitó: su ventanita no se abre dentro de la app.)
  */
 object OneViewLoteJS {
 
-    /** Lee la página de la lista. filtro = {"evento":"LISTO"}, {"numero":"8327"} o {"secs":[…]} (reintentar). */
+    /**
+     * Lee la página de la lista. filtro = {"evento":"LISTO","origen":"RICAURTE"} (primero el evento, luego la bodega
+     * de origen), {"numero":"8327"} o {"secs":[…]} (reintentar).
+     */
     const val LISTAR = """
 (function(f){
   function docs(w, l){
@@ -66,13 +70,15 @@ object OneViewLoteJS {
         todas++;
         if (!primera) primera = sec;
         var ev = limpio(c[ix.evento].textContent).toUpperCase();
-        var ok = f.secs ? f.secs.indexOf(sec) >= 0 : f.numero ? esNumero(sec) : ev === String(f.evento || '').toUpperCase();
+        var org = limpio(c[ix.origen].textContent).toUpperCase();
+        var ok = f.secs ? f.secs.indexOf(sec) >= 0 : f.numero ? esNumero(sec) :
+          ev === String(f.evento || '').toUpperCase() && (!f.origen || org === String(f.origen).toUpperCase());
         if (!ok) continue;
-        var det = false, ls = tr.querySelectorAll('a,button,input[type=button],span[onclick]');
-        for (var q = 0; q < ls.length; q++) if (/detalle/i.test(limpio(ls[q].textContent || ls[q].value))) det = true;
+        var imp = false, ls = tr.querySelectorAll('a,button,input[type=button],span[onclick]');
+        for (var q = 0; q < ls.length; q++) if (/^imprimir$/i.test(limpio(ls[q].textContent || ls[q].value))) imp = true;
         filas.push({ sec: sec, fecha: ix.fecha === undefined ? '' : limpio(c[ix.fecha].textContent),
           origen: limpio(c[ix.origen].textContent), destino: limpio(c[ix.destino].textContent),
-          concepto: ix.concepto === undefined ? '' : limpio(c[ix.concepto].textContent), evento: ev, detalles: det });
+          concepto: ix.concepto === undefined ? '' : limpio(c[ix.concepto].textContent), evento: ev, imprimir: imp });
       }
       var sig = null, activa = '', els = todos[d].querySelectorAll('a,li,span,button,input[type=button],input[type=submit]');
       for (var e = 0; e < els.length; e++) {
@@ -166,57 +172,42 @@ object OneViewLoteJS {
 })()
 """
 
-    /** Abre "Detalles" de la fila con ese secuencial. Nunca toca otro enlace de la fila. */
-    const val ABRIR = """
+    /** Toca "Imprimir" de la fila con ese secuencial (nada más). Devuelve también cómo es el botón, por si falla. */
+    const val IMPRIMIR = """
 (function(sec){
   function docs(w, l){ try { l.push(w.document); } catch(e) { return l; } for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], l); return l; }
   var todos = docs(window, []);
   for (var d = 0; d < todos.length; d++) {
     var trs = todos[d].querySelectorAll('tr');
     for (var r = 0; r < trs.length; r++) {
-      var tr = trs[r];
+      var tr = trs[r], igual = false;
       if (tr.querySelector('tr')) continue;
-      var c = tr.children, igual = false;
-      for (var k = 0; k < c.length; k++) if (String(c[k].textContent || '').replace(/\s+/g, '') === sec) igual = true;
+      for (var k = 0; k < tr.children.length; k++) if (String(tr.children[k].textContent || '').replace(/\s+/g, '') === sec) igual = true;
       if (!igual) continue;
       var ls = tr.querySelectorAll('a,button,input[type=button],span[onclick]');
       for (var q = 0; q < ls.length; q++) {
-        var t = String(ls[q].textContent || ls[q].value || '').replace(/\s+/g, ' ').trim();
-        if (/^detalles?$/i.test(t)) { ls[q].click(); return 'ok'; }
+        if (!/^imprimir$/i.test(String(ls[q].textContent || ls[q].value || '').replace(/\s+/g, ' ').trim())) continue;
+        var html = ls[q].outerHTML.replace(/\s+/g, ' ').slice(0, 220);
+        ls[q].click();
+        return JSON.stringify({r:'ok', html: html});
       }
-      return 'sin-detalles';
+      return JSON.stringify({r:'sin-imprimir'});
     }
   }
-  return 'no-fila';
+  return JSON.stringify({r:'no-fila'});
 })(SEC)
-"""
-
-    /** Cierra la ventanita de Detalles que está a la vista (la ✖ de arriba). */
-    const val CERRAR = """
-(function(){
-  function docs(w, l){ try { l.push(w.document); } catch(e) { return l; } for (var i = 0; i < w.frames.length; i++) docs(w.frames[i], l); return l; }
-  var todos = docs(window, []);
-  for (var d = 0; d < todos.length; d++) {
-    var els = todos[d].querySelectorAll('.close,[data-dismiss=modal],[data-bs-dismiss=modal],.ui-dialog-titlebar-close,.modal-header button,.modal-header a');
-    for (var e = 0; e < els.length; e++) {
-      try { if (!els[e].getClientRects().length) continue; } catch(x) {}
-      els[e].click(); return 'ok';
-    }
-  }
-  return 'no';
-})()
 """
 
     fun filtrar(desde: String, hasta: String, limpiar: Boolean) = FILTRAR.replace("(DESDE, HASTA, LIMPIAR)",
         "(" + JSONObject.quote(desde) + ", " + JSONObject.quote(hasta) + ", " + limpiar + ")")
     fun listar(filtro: JSONObject) = LISTAR.replace("(FILTRO)", "(" + filtro.toString() + ")")
-    fun abrir(sec: String) = ABRIR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
+    fun imprimir(sec: String) = IMPRIMIR.replace("(SEC)", "(" + JSONObject.quote(sec) + ")")
 }
 
 /** Recorre la lista y lee los Detalles uno por uno. Todo va por evaluateJavascript, con esperas cortas. */
 class LoteOneView(
     private val web: WebView,
-    private val lector: String,
+    private val impresora: OneViewImprimir,
     private val filtro: JSONObject,
     private val maxPaginas: Int,
     private val alReentrar: () -> Unit,
@@ -224,7 +215,10 @@ class LoteOneView(
     private val fin: (Resultado) -> Unit,
     private val filtrarFechas: Boolean = true, // poner los últimos DIAS_ATRAS días en la Búsqueda de OneView
 ) {
-    class Leido(val fila: JSONObject, val datos: JSONObject?, val error: String?)
+    /** Un egreso de la lista: datos (página de impresión) o pdf (archivo), o el error. */
+    class Leido(val fila: JSONObject, val datos: JSONObject?, val pdf: ByteArray?, val error: String?) {
+        val bueno get() = datos != null || pdf != null
+    }
     class Resultado(val leidos: List<Leido>, val hallado: Boolean, val error: String?, val detenido: Boolean)
 
     private val leidos = LinkedHashMap<String, Leido>()
@@ -234,7 +228,6 @@ class LoteOneView(
     private var paginas = 0
     private var reingresos = 0
     private var firmaPagina = ""
-    private var ultimaFirma = ""
     private var listosPagina = 0
     private var filtradoEn = 0L
 
@@ -264,6 +257,7 @@ class LoteOneView(
 
     fun detener() {
         detenido = true
+        impresora.cancelar("Detenido")
         terminar(null)
     }
 
@@ -326,67 +320,50 @@ class LoteOneView(
         }
     }
 
+    /** Toca Imprimir de cada fila y espera lo que entregue OneViewImprimir; luego sigue con la siguiente. */
     private fun procesar(filas: List<JSONObject>, i: Int, hayMas: Boolean) {
         if (i >= filas.size) { otraPagina(hayMas); return }
         val fila = filas[i]
         val sec = fila.optString("sec")
         progreso("Leyendo ${leidos.size + 1}: $sec\n${fila.optString("origen")} → ${fila.optString("destino")}")
-        js(OneViewLoteJS.abrir(sec)) { r ->
-            if (r == "ok") luego(800) { esperarDetalle(filas, i, hayMas, ahora()) }
-            else {
-                leidos[sec] = Leido(fila, null, if (r == "sin-detalles") "No tiene botón Detalles" else "No encontré la fila")
-                procesar(filas, i + 1, hayMas)
+        var boton = ""
+        impresora.esperar { c ->
+            leidos[sec] = when {
+                c.datos != null -> Leido(fila, conFila(c.datos, fila), null, null)
+                c.pdf != null -> {
+                    // el PDF queda como archivo en la carpeta que OneSync sube a OneDrive
+                    Archivos.escribirEnCarpeta(web.context, "PDF Egresos/$sec.pdf", c.pdf)
+                    Leido(fila, null, c.pdf, null)
+                }
+                else -> Leido(fila, null, null, c.error + if (boton.isNotEmpty()) "\nBotón: $boton" else "")
+            }
+            if (!terminado) luego(800) { procesar(filas, i + 1, hayMas) }
+        }
+        tocarImprimir(sec, 0) { boton = it }
+    }
+
+    /** Toca Imprimir; si la lista aún está cargando (p. ej. al volver de una página de impresión), reintenta. */
+    private fun tocarImprimir(sec: String, intento: Int, boton: (String) -> Unit) {
+        js(OneViewLoteJS.imprimir(sec)) { t ->
+            val r = try { JSONObject(t) } catch (e: Exception) { JSONObject() }
+            boton(r.optString("html"))
+            when (r.optString("r")) {
+                "ok" -> Unit // ahora espera el PDF o la página
+                "sin-imprimir" -> impresora.cancelar("No tiene botón Imprimir")
+                else -> if (intento < 10) luego(PASO) { tocarImprimir(sec, intento + 1, boton) } else impresora.cancelar("No encontré la fila")
             }
         }
     }
 
-    private fun esperarDetalle(filas: List<JSONObject>, i: Int, hayMas: Boolean, desde: Long) {
-        val fila = filas[i]
-        val sec = fila.optString("sec")
-        val codigo = "(function(){try{window.__JAT_SOLO_EXTRAER=true;\n$lector\n;return JSON.stringify(window.JATOneViewDetalle());}catch(e){return JSON.stringify({ok:false});}})()"
-        js(codigo) { texto ->
-            val d = try { JSONObject(texto) } catch (e: Exception) { JSONObject() }
-            val pasado = ahora() - desde
-            val firma = d.optString("firma")
-            val nueva = d.optBoolean("ok") && firma != ultimaFirma
-            val mismoConcepto = d.optBoolean("ok") && pasado > ESPERA_IGUAL && mismo(d.optString("concepto"), fila.optString("concepto"))
-            when {
-                nueva || mismoConcepto -> {
-                    leidos[sec] = Leido(fila, armar(fila, d, repetido = !nueva), null)
-                    ultimaFirma = firma
-                    js(OneViewLoteJS.CERRAR) { luego(700) { procesar(filas, i + 1, hayMas) } }
-                }
-                pasado > ESPERA_DETALLE -> {
-                    val diag = d.optString("diag").ifEmpty { "sin respuesta" }
-                    leidos[sec] = Leido(fila, null, "No se pudo leer Detalles ($diag)")
-                    js(OneViewLoteJS.CERRAR) { luego(700) { procesar(filas, i + 1, hayMas) } }
-                }
-                else -> luego(PASO) { esperarDetalle(filas, i, hayMas, desde) }
-            }
-        }
-    }
-
-    private fun mismo(a: String, b: String): Boolean {
-        val x = a.uppercase().replace(Regex("\\s+"), " ").trim()
-        val y = b.uppercase().replace(Regex("\\s+"), " ").trim()
-        return x.isNotEmpty() && y.isNotEmpty() && (x.startsWith(y) || y.startsWith(x))
-    }
-
-    private fun armar(fila: JSONObject, d: JSONObject, repetido: Boolean): JSONObject {
-        val meta = JSONObject()
-            .put("secuencial", fila.optString("sec"))
+    /** Número, fecha, origen y destino siempre de la fila de la lista. */
+    private fun conFila(datos: JSONObject, fila: JSONObject): JSONObject {
+        val meta = datos.optJSONObject("meta") ?: JSONObject()
+        meta.put("secuencial", fila.optString("sec"))
             .put("fechaComprobante", fila.optString("fecha"))
             .put("bodegaOrigen", fila.optString("origen"))
             .put("bodegaDestino", fila.optString("destino"))
             .put("concepto", fila.optString("concepto"))
-        if (!d.isNull("totalDocumento") && d.has("totalDocumento")) meta.put("totalDocumento", d.optDouble("totalDocumento"))
-        if (repetido) meta.put("aviso", "Tiene los mismos productos que el egreso anterior. Revísalo en OneView.")
-        return JSONObject()
-            .put("jatOneView", 1)
-            .put("leido", java.time.Instant.now().toString())
-            .put("meta", meta)
-            .put("productos", d.optJSONArray("productos") ?: JSONArray())
-            .put("totalLeido", d.optDouble("totalLeido", 0.0))
+        return datos.put("meta", meta)
     }
 
     private fun otraPagina(hayMas: Boolean) {
@@ -408,8 +385,6 @@ class LoteOneView(
         const val PASO = 700L
         const val ESPERA_LISTA = 25000L
         const val ESPERA_PAGINA = 15000L
-        const val ESPERA_DETALLE = 15000L
-        const val ESPERA_IGUAL = 4000L
         const val MIN_PAGINAS = 2
         const val DIAS_ATRAS = 15L
         const val ESPERA_VACIA = 8000L

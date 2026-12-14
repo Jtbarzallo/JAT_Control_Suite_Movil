@@ -58,6 +58,13 @@ object Compartidos {
         return pendientes.isNotEmpty()
     }
 
+    /** Deja un archivo (p. ej. el PDF de un egreso de OneView) para que la página lo pida por su dirección. */
+    fun dejar(ctx: Context, interno: String, datos: ByteArray, nombre: String, tipo: String): JSONObject {
+        val n = interno.filter { it.isLetterOrDigit() }
+        File(carpeta(ctx), n).writeBytes(datos)
+        return JSONObject().put("url", Recursos.ORIGEN + "/compartido/$n").put("nombre", nombre).put("tipo", tipo)
+    }
+
     /** La página pide la lista (una sola vez por archivo compartido). */
     fun tomarPendientes(): String = synchronized(pendientes) {
         val a = JSONArray(); pendientes.forEach { a.put(it) }; pendientes.clear(); a.toString()

@@ -446,6 +446,20 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
       - v1.0.35: seguía "No encontré la lista" (captura 10:41): las casillas de fecha se buscaban solo por <label>.
         Ahora por el texto que va antes de cada casilla (label, span, div o celda) y, si no, por su contenido
         (dd/mm/aaaa). Si aun así no se pueden poner, el aviso lo dice y muestra la versión de la app.
+- [ ] **v1.0.36 — Imprimir en vez de Detalles (13 dic, capturas 18:51 y 19:06):** con las fechas ya funcionó (10 LISTO
+      encontrados), pero Detalles no se abre dentro de la app ("1 página(s): 14 filas" = solo la lista).
+      - **Filtro de Jorge:** primero Evento = LISTO, luego Bodega origen = RICAURTE (antes entraban Centro → Ricaurte).
+        La lista real trae además "No. comprobante" y casillas al inicio; filas "EN PROCESO" sin secuencial se saltan.
+      - Por cada egreso toca **Imprimir** (idea de Jorge). `OneViewImprimir.kt` atrapa lo que abra: ventana nueva,
+        descarga o la misma ventana. Si es **PDF**: se descarga con la sesión de OneView, se guarda en
+        **Descargas › JAT Control Suite › PDF Egresos/<secuencial>.pdf** (OneDrive) y JAT lo lee con el mismo lector del
+        PDF de WhatsApp (`textoDePDF`, separado de `leerPDFSeleccionado` sin cambiarlo). Si es una **página de impresión**:
+        se lee con jat-oneview.js. Número, fecha, origen y destino siempre de la fila de la lista.
+      - Si el PDF trae otro número que la fila, lo avisa. Si Imprimir no entrega nada, el aviso muestra el código del
+        botón Imprimir para corregirlo.
+      - Se quitó todo lo de Detalles (ABRIR, CERRAR, JATOneViewDetalle): código más corto.
+      - Pruebas: `oneview_lote.test.js` (27) y `jat_recibir_lote.test.js` (14, con 2 PDF de prueba reales en
+        `android/pruebas/pdf/` leídos con pdf.js), en Personal y Venta.
 
 ## Historial de esta lista
 
@@ -609,6 +623,8 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
   IMPORTAR TODOS y REINTENTAR (sin casillas), ventanas blancas legibles, arranca en la página 1. 28 pruebas bien.
 - 2026-12-13: **Paquete LISTO — fechas**: pone los últimos 15 días en la Búsqueda de OneView antes de leer (OneView
   abría con solo el día de hoy y la lista salía vacía). 33 pruebas bien.
+- 2026-12-13: **Paquete LISTO v1.0.36**: filtro LISTO + origen RICAURTE; cada egreso por **Imprimir** (PDF guardado en
+  OneDrive › PDF Egresos y leído por JAT, o página de impresión); se quitó Detalles. 27 + 14 pruebas bien.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,

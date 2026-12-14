@@ -196,38 +196,6 @@
   }
   window.JATOneViewExtraer = extraer;
 
-  // ---------------------------------------------------------------- ventanita "Detalles" de la lista (13 dic 2026)
-  // En la lista de egresos, el enlace "Detalles" abre una ventanita con la tabla de productos.
-  // Se lee solo lo que está a la vista (las ventanitas cerradas no cuentan). 13 dic: se leen las filas visibles de
-  // toda la página, no tabla por tabla (OneView puede poner el encabezado y los productos en tablas distintas), y si
-  // no hay filas de tabla, el texto visible.
-  function aLaVista(el) { try { return el.getClientRects().length > 0; } catch (e) { return true; } }
-  function detalleVisible() {
-    var docs = documentos(), mejor = null, diag = [];
-    for (var i = 0; i < docs.length; i++) {
-      var filas = [].filter.call(docs[i].querySelectorAll('tr'), aLaVista);
-      var prods = productosDesdeTablas({ querySelectorAll: function () { return filas; } });
-      if (!prods.length) prods = productosDesdeTexto(docs[i]);
-      diag.push(filas.length + ' filas');
-      if (prods.length && (!mejor || prods.length > mejor.p.length)) mejor = { d: docs[i], p: prods };
-    }
-    if (!mejor) return { ok: false, diag: docs.length + ' página(s): ' + diag.join(', ') };
-    // Concepto y No. artículos: del texto visible, desde la última vez que aparece "Concepto"
-    var txt = (mejor.d.body && (mejor.d.body.innerText || mejor.d.body.textContent)) || '';
-    var desde = txt.lastIndexOf('Concepto'); if (desde > 0) txt = txt.slice(desde);
-    var total = null, m = txt.match(/No\.?\s*art[ií]culos\s*:?\s*([\d.,]+)/i);
-    if (m) total = numero(m[1]);
-    var concepto = '';
-    m = limpio(txt).match(/^Concepto\s*:?\s*(.*?)\s*(?:Observaciones|Detalle\b|$)/i);
-    if (m) concepto = m[1];
-    var suma = mejor.p.reduce(function (s, p) { return s + p.cantidad; }, 0);
-    return {
-      ok: true, productos: mejor.p, totalDocumento: total, concepto: concepto,
-      totalLeido: Math.round(suma * 1000) / 1000,
-      firma: mejor.p.map(function (p) { return p.codigo + 'x' + p.cantidad; }).join('|')
-    };
-  }
-  window.JATOneViewDetalle = detalleVisible;
   if (window.__JAT_SOLO_EXTRAER) return; // la app de Android solo pide los datos
 
   // ================================================================ ventana del marcador (Chrome)

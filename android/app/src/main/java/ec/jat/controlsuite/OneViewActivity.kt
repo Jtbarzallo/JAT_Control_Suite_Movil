@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Message
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -66,6 +67,7 @@ class OneViewActivity : Activity() {
     private var limiteBusqueda = 0L
     private var vueltaBusqueda = 0
     private var lote: LoteOneView? = null   // "Todos los LISTO" o búsqueda por número en la lista
+    private val impresora by lazy { OneViewImprimir(web, lector()) } // atrapa lo que abre "Imprimir"
     private var loteEsperaLista = false     // arranca cuando termina de cargar la lista (página 1)
 
     private val azul = Color.parseColor("#0A1F44")
@@ -169,6 +171,7 @@ class OneViewActivity : Activity() {
                 carga.visibility = View.GONE
                 titulo.text = buscando?.let { "Buscando egreso $it…" } ?: view?.title?.takeIf { it.isNotBlank() } ?: "OneView"
                 cargas++
+                if (url != null && impresora.mismaVentana(url)) return // "Imprimir" abrió aquí mismo: se lee y se vuelve
                 if (loteEsperaLista && (url ?: "").contains("ListaEgresos")) {
                     loteEsperaLista = false
                     web.postDelayed({ lote?.empezar() }, 600)
@@ -192,6 +195,10 @@ class OneViewActivity : Activity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            // "Imprimir" de OneView puede abrir una ventana nueva con el PDF o la página de impresión
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean =
+                impresora.ventanaNueva(resultMsg)
+
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 carga.progress = newProgress
                 carga.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
@@ -215,6 +222,7 @@ class OneViewActivity : Activity() {
             }
         }
         web.setDownloadListener { url, _, _, _, _ ->
+            if (impresora.descarga(url)) return@setDownloadListener // PDF de "Imprimir" en el paquete
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (e: Exception) {
@@ -525,22 +533,22 @@ class OneViewActivity : Activity() {
      */
     private fun buscarEnLista(v: Int, n: String, segunda: Boolean) {
         if (v != vueltaBusqueda || buscando == null) return
-        lote = LoteOneView(web, lector(), JSONObject().put("numero", n), if (segunda) 1 else 3,
+        lote = LoteOneView(web, impresora, JSONObject().put("numero", n), if (segunda) 1 else 3,
             alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
             progreso = { titulo.text = "Buscando egreso $n…" },
             fin = fin@{ r ->
                 lote = null
                 if (v != vueltaBusqueda || buscando == null) return@fin
-                val buenos = r.leidos.mapNotNull { l -> l.datos?.let { l.fila to it } }
+                val buenos = r.leidos.filter { it.bueno }
                 when {
-                    buenos.size == 1 -> terminarBusqueda(buenos[0].second)
+                    buenos.size == 1 -> terminarBusqueda(buenos[0])
                     buenos.size > 1 -> {
                         val textos = Array<CharSequence>(buenos.size) { i ->
-                            val f = buenos[i].first
+                            val f = buenos[i].fila
                             f.optString("sec") + "\n" + f.optString("origen") + " → " + f.optString("destino")
                         }
                         dialogo().setTitle("Hay ${buenos.size} egresos con el $n. ¿Cuál?")
-                            .setItems(textos) { _, i -> terminarBusqueda(buenos[i].second) }
+                            .setItems(textos) { _, i -> terminarBusqueda(buenos[i]) }
                             .setNegativeButton("Cancelar") { _, _ -> buscando = null }
                             .setOnCancelListener { buscando = null }.mostrar()
                     }
@@ -562,10 +570,11 @@ class OneViewActivity : Activity() {
         lote?.empezar()
     }
 
-    private fun terminarBusqueda(datos: JSONObject) {
+    private fun terminarBusqueda(l: LoteOneView.Leido) {
         buscando = null
         titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
-        confirmar(datos, null)
+        val d = l.datos
+        if (d != null) confirmar(d, null) else importarLote(listOf(l)) // llegó el PDF: entra directo
     }
 
     private fun noEncontrado(texto: String) {
@@ -621,23 +630,23 @@ class OneViewActivity : Activity() {
      * 📦 Traer todos los LISTO (13 dic 2026): recorre la lista de egresos (hasta 6 páginas, para cuando una página
      * ya no trae ninguno LISTO), abre Detalles de cada uno y al final muestra la lista con casillas para importar.
      */
-    private fun traerListos(filtro: JSONObject = JSONObject().put("evento", "LISTO"),
+    private fun traerListos(filtro: JSONObject = JSONObject().put("evento", "LISTO").put("origen", "RICAURTE"),
                             alTerminar: ((LoteOneView.Resultado) -> Unit)? = null) {
         if (lote != null) return
         buscando = null
         vueltaBusqueda++
         pedirNumero = false
         val texto = TextView(this).apply {
-            text = "Buscando los egresos que dicen LISTO…"; setTextColor(Color.BLACK)
+            text = "Buscando los egresos LISTO que salen de RICAURTE…"; setTextColor(Color.BLACK)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(22), dp(18), dp(22), dp(6))
         }
-        val espera = dialogo().setTitle("📦 Traer todos los LISTO").setView(texto)
+        val espera = dialogo().setTitle("📦 LISTO de RICAURTE").setView(texto)
             .setCancelable(false)
             .setNegativeButton("DETENER") { _, _ -> lote?.detener() }
             .mostrar()
         web.loadUrl(OneView.EGRESOS) // siempre desde la página 1
-        lote = LoteOneView(web, lector(), filtro, MAX_PAGINAS_LISTOS,
+        lote = LoteOneView(web, impresora, filtro, MAX_PAGINAS_LISTOS,
             alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
             progreso = { texto.text = it },
             fin = { r ->
@@ -648,7 +657,7 @@ class OneViewActivity : Activity() {
                     alTerminar != null -> alTerminar(r)
                     r.leidos.isNotEmpty() -> resumenLote(r)
                     r.error != null -> aviso(r.error + "\n\n(JAT Control Suite v${versionApp()})")
-                    !r.detenido -> aviso("No hay egresos que digan LISTO en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.")
+                    !r.detenido -> aviso("No hay egresos LISTO que salgan de RICAURTE en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.")
                 }
             })
         loteEsperaLista = true
@@ -661,8 +670,8 @@ class OneViewActivity : Activity() {
      * IMPORTAR TODOS trae los que se leyeron bien; REINTENTAR vuelve a leer solo los que fallaron.
      */
     private fun resumenLote(r: LoteOneView.Resultado) {
-        val buenos = r.leidos.filter { it.datos != null }
-        val malos = r.leidos.filter { it.datos == null }
+        val buenos = r.leidos.filter { it.bueno }
+        val malos = r.leidos.filter { !it.bueno }
         val rojo = Color.parseColor("#B00020")
         val caja = LinearLayout(this)
         caja.orientation = LinearLayout.VERTICAL
@@ -673,7 +682,11 @@ class OneViewActivity : Activity() {
         })
         if (r.detenido) linea("Lo detuviste: estos son los que alcancé a leer.", rojo)
         buenos.forEach { l ->
-            val d = l.datos ?: return@forEach
+            val d = l.datos
+            if (d == null) { // llegó el PDF: JAT cuenta los artículos al importarlo
+                linea("${l.fila.optString("sec")}\n${l.fila.optString("origen")} → ${l.fila.optString("destino")}\n✔ PDF guardado en OneDrive", Color.BLACK)
+                return@forEach
+            }
             val meta = d.optJSONObject("meta") ?: JSONObject()
             val leido = d.optDouble("totalLeido", 0.0)
             val cuadra = !meta.has("totalDocumento") || Math.abs(meta.optDouble("totalDocumento") - leido) < 0.001
@@ -685,26 +698,36 @@ class OneViewActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(caja)
         val b = dialogo().setTitle("Leídos ${buenos.size} de ${r.leidos.size}").setView(scroll)
-        if (buenos.isNotEmpty()) b.setPositiveButton("IMPORTAR TODOS (${buenos.size})") { _, _ ->
-            val lista = JSONArray()
-            buenos.forEach { l -> l.datos?.let { lista.put(it) } }
-            OneView.guardar(JSONObject().put("jatOneViewLote", 1).put("egresos", lista).toString())
-            setResult(RESULT_OK)
-            finish()
-        }
+        if (buenos.isNotEmpty()) b.setPositiveButton("IMPORTAR TODOS (${buenos.size})") { _, _ -> importarLote(buenos) }
         if (malos.isNotEmpty()) b.setNeutralButton("REINTENTAR (${malos.size})") { _, _ -> reintentar(r) }
         b.setNegativeButton("Cancelar", null).mostrar()
+    }
+
+    /** Manda a JAT los egresos leídos: los de página como datos y los PDF como archivos (JAT los lee como siempre). */
+    private fun importarLote(lista: List<LoteOneView.Leido>) {
+        val egresos = JSONArray()
+        val pdfs = JSONArray()
+        lista.forEachIndexed { i, l ->
+            l.datos?.let { egresos.put(it) }
+            l.pdf?.let {
+                val sec = l.fila.optString("sec")
+                pdfs.put(Compartidos.dejar(this, "lote$i", it, "$sec.pdf", "application/pdf").put("sec", sec))
+            }
+        }
+        OneView.guardar(JSONObject().put("jatOneViewLote", 1).put("egresos", egresos).put("pdfs", pdfs).toString())
+        setResult(RESULT_OK)
+        finish()
     }
 
     /** Vuelve a leer solo los que fallaron y junta el resultado con los que ya estaban bien. */
     private fun reintentar(anterior: LoteOneView.Resultado) {
         val secs = JSONArray()
-        anterior.leidos.filter { it.datos == null }.forEach { secs.put(it.fila.optString("sec")) }
+        anterior.leidos.filter { !it.bueno }.forEach { secs.put(it.fila.optString("sec")) }
         traerListos(JSONObject().put("secs", secs)) { nuevo ->
             val juntos = LinkedHashMap<String, LoteOneView.Leido>()
             (anterior.leidos + nuevo.leidos).forEach { l ->
                 val sec = l.fila.optString("sec")
-                if (l.datos != null || juntos[sec]?.datos == null) juntos[sec] = l
+                if (l.bueno || juntos[sec]?.bueno != true) juntos[sec] = l
             }
             resumenLote(LoteOneView.Resultado(juntos.values.toList(), true, null, nuevo.detenido))
         }
@@ -767,6 +790,7 @@ class OneViewActivity : Activity() {
 
     override fun onDestroy() {
         lote?.detener()
+        impresora.cancelar("Cerrado")
         try {
             web.destroy()
         } catch (e: Exception) {
