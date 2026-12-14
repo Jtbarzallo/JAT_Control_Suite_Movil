@@ -44,9 +44,21 @@ a = ventana(); a.w.eval(ATRAPAR); a.w.eval('window.onload = function(){ window.p
 ok(a.pedidos.length === 1, 'onload → print() se atrapa');
 
 // 7. Revisión en el código: "Session Expired" en la ventana nueva ya no corta al instante
-ok(/expirada\(vio\) && w !== hija ->/.test(kt) && /ESPERA_EXPIRADA_MS/.test(kt), 'Session Expired de paso en la ventana nueva espera');
+ok(!/expirada\(vio\) && w !== hija ->/.test(kt) && /esperarTrasExpirada/.test(kt), 'Session Expired (ventana de OneView o nueva) ya no corta: espera la ventana del egreso');
 // 8. A mano abre la ventana de impresión del teléfono
 ok(/fin == null\) \{ ventanaDeImpresion\(w\)/.test(kt) && /gestor\.print\(/.test(kt), 'a mano abre la ventana de impresión del teléfono');
+
+// 9-11. v1.0.43: tras imprimir OneView se sale de sesión ("Session Expired" en inglés): la lista lo reconoce
+const lote = fs.readFileSync(path.join(__dirname, '../app/src/main/java/ec/jat/controlsuite/OneViewLote.kt'), 'utf8');
+const LISTAR = lote.split('const val LISTAR = """')[1].split('"""')[0];
+function listar(html) {
+  const d = new JSDOM(html, { runScripts: 'outside-only' });
+  return JSON.parse(d.window.eval(LISTAR.replace('FILTRO', JSON.stringify({secs:['EGR-001-001-101-000025087']}))));
+}
+ok(listar('<body><h1>Session Expired</h1></body>').r === 'caducada', '"Session Expired" en la lista → vuelve a entrar');
+ok(listar('<body>Invalid or expired session</body>').r === 'caducada', '"Invalid or expired session" → vuelve a entrar');
+ok(listar('<body>La sesión ha caducado</body>').r === 'caducada', 'el aviso en español sigue funcionando');
+ok(/reingresos = 0 \/\/ v1\.0\.43/.test(lote), 'cada egreso puede volver a entrar (no se acaban los reingresos)');
 
 console.log(fallas ? `\n${fallas} FALLAS` : '\nTodas bien');
 process.exit(fallas ? 1 : 0);

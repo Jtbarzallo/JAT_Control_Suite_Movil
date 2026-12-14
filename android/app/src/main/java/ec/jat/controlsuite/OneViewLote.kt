@@ -31,7 +31,7 @@ object OneViewLoteJS {
   var todos = docs(window, []);
   for (var a = 0; a < todos.length; a++) {
     var b = todos[a].body;
-    if (b && /sesi[oó]n ha caducado/i.test(b.textContent || '')) return res({r:'caducada'});
+    if (b && /sesi[oó]n ha caducado|session expired|invalid or expired session/i.test(b.textContent || '')) return res({r:'caducada'});
     if (todos[a].querySelector('input[type=password]')) return res({r:'login'});
   }
   var meta = String(f.numero || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -383,6 +383,7 @@ class LoteOneView(
 
     private fun anotar(lista: List<JSONObject>, i: Int, l: Leido) {
         leidos[l.fila.optString("sec")] = l
+        reingresos = 0 // v1.0.43: cada Imprimir cierra la sesión de OneView; cada egreso puede volver a entrar
         luego(800) { imprimir(lista, i + 1) }
     }
 
@@ -461,8 +462,8 @@ class LoteOneView(
                         val hechos = probados + "${nombre(metodo)}: ${if (c.expirada) "Session Expired" else c.error}"
                         if (resto.isEmpty()) imprimirFila(lista, i, resto, hechos)
                         else {
-                            progreso("Probando otra manera de abrir Imprimir (${nombre(resto.first())})…")
-                            web.loadUrl(OneView.EGRESOS) // la lista desde cero para la otra manera
+                            progreso("OneView cerró la sesión al imprimir. Actualizando y probando otra vez…")
+                            web.loadUrl(OneView.EGRESOS) // la lista desde cero (si la sesión cayó, se vuelve a entrar)
                             luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, resto, hechos) }
                         }
                     }

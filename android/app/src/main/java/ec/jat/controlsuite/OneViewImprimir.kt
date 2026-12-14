@@ -55,6 +55,7 @@ class OneViewImprimir(
     private var hija: WebView? = null
     private var expiradaVista = false      // la ventana nueva mostró "Session Expired" (puede ser solo de paso)
     private var pidioImprimir = false      // OneView ya pidió la ventana de impresión en esta vuelta
+    private var hijaExpirada = false       // la ventana nueva (no solo la de OneView) mostró "Session Expired"
 
     val hijaAbierta get() = hija != null
 
@@ -63,6 +64,7 @@ class OneViewImprimir(
         cerrarHija()
         leyendo = false
         expiradaVista = false
+        hijaExpirada = false
         pidioImprimir = false
         fin = listo
         val v = ++vuelta
@@ -96,6 +98,7 @@ class OneViewImprimir(
     fun ventanaNueva(msg: Message?): Boolean {
         val transporte = msg?.obj as? WebView.WebViewTransport ?: return false
         cerrarHija()
+        hijaExpirada = false
         val h = WebView(web.context)
         hija = h
         h.setBackgroundColor(android.graphics.Color.WHITE)
@@ -218,7 +221,8 @@ class OneViewImprimir(
      * Lee el egreso de la página; se reintenta unos segundos por si la página termina de armarse después.
      * v1.0.42: un "Session Expired" en la ventana nueva puede ser solo de paso (OneView aún "Procesando"): se anota
      * y se sigue esperando la página buena o el pedido de imprimir; si no llega, se avisa al acabar la espera.
-     * En la ventana de OneView (sin ventana nueva) sí se avisa al instante, como antes.
+     * v1.0.43 (captura 09:42, Jorge: "cuando mando a imprimir se sale de sesión"): la ventana de OneView también
+     * cae en "Session Expired" al imprimir; eso ya no corta: se sigue esperando la ventana nueva con el egreso.
      */
     private fun leerPagina(w: WebView, url: String, intento: Int, trasImprimir: Boolean = false) {
         if (intento == 0) { if (leyendo) return; leyendo = true }
@@ -233,12 +237,12 @@ class OneViewImprimir(
             val vio = r.optString("vi").ifEmpty { r.optString("error") }
             when {
                 r.optBoolean("ok") -> { leyendo = true; conPdf(w, r.optJSONObject("datos"), "") }
-                expirada(vio) && w !== hija -> entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true))
                 expirada(vio) -> { // de paso: se espera la página siguiente o el pedido de imprimir
                     leyendo = false
+                    if (w === hija) hijaExpirada = true
                     if (!expiradaVista) {
                         expiradaVista = true
-                        ui.postDelayed({ if (v == vuelta) entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true)) }, ESPERA_EXPIRADA_MS)
+                        esperarTrasExpirada(v)
                     }
                 }
                 intento < REINTENTOS -> ui.postDelayed({ if (v == vuelta) leerPagina(w, url, intento + 1, trasImprimir) }, 700)
@@ -247,6 +251,15 @@ class OneViewImprimir(
                     vio + "\nDirección: " + url.take(120)))
             }
         }
+    }
+
+    /** Tras un "Session Expired" se da un rato; si llegó la ventana nueva y se está leyendo bien, se le da más. */
+    private fun esperarTrasExpirada(v: Int) {
+        ui.postDelayed({
+            if (v != vuelta) return@postDelayed
+            if (hija == null || hijaExpirada) entregar(Captura(null, null, "OneView respondió Session Expired", expirada = true))
+            // si no, la espera general (ESPERA_S) decide
+        }, ESPERA_EXPIRADA_MS)
     }
 
     /** Descarga con la misma sesión (cookies) y la misma identidad de navegador que la ventana de OneView. */
@@ -276,7 +289,7 @@ class OneViewImprimir(
         const val ESPERA_S = 30
         const val REINTENTOS = 12
         const val ESPERA_PDF_MS = 15000L
-        const val ESPERA_EXPIRADA_MS = 12000L
+        const val ESPERA_EXPIRADA_MS = 15000L
         /** window.print() de OneView avisa a la app (dentro de una app no hace nada). Se pone una sola vez. */
         const val ATRAPAR_PRINT = "(function(){try{if(window.__jatPrint||!window.JATImpresora)return;window.__jatPrint=1;" +
             "window.print=function(){try{JATImpresora.imprimir();}catch(e){}};}catch(e){}})();"

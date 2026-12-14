@@ -664,6 +664,11 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
   lo lee y guarda el PDF solo en PDF Egresos. Un "Session Expired" de paso en la ventana nueva ya no corta: espera 12 s
   por la página buena. 8 pruebas nuevas + las del paquete y buscador, todas bien. Venta y PC no tienen OneView: sin cambios.
 
+- 2026-12-14: **APK — al imprimir OneView se sale de sesión** (Jorge, captura 09:42): la ventana de OneView cae en
+  "Session Expired" al tocar Imprimir y hay que actualizar. Ahora ese "Session Expired" ya no corta la lectura (se espera
+  la ventana del egreso 15 s), la lista reconoce "Session Expired" en inglés y la app actualiza y vuelve a entrar sola
+  con la clave guardada, en cada egreso del paquete (antes se acababan los reingresos a los 3). 12 pruebas bien.
+
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
   54 skills, 99 comandos y reglas solo de common, Kotlin, Java, web, TypeScript y Python.
