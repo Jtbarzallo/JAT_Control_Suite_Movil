@@ -686,6 +686,14 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
   directa (que dejaba Imprimir en "Session Expired"). La clave se guarda al tocar ENTRAR y el aviso "incorrectos"
   solo sale si OneView lo dice. 12 + 3 pruebas nuevas, todas bien. Venta y PC no tienen OneView: sin cambios.
 
+- 2026-12-14: **Nombre de los archivos de cada egreso = "LOCAL - número corto"** (pedido de Jorge), ej.
+  `CCI QUITO - 25091`: .hat, .json, Backup (.bak), Reporte (.csv), PDF del reporte (`… Reporte.pdf`), revisado
+  (`… Revisado <fecha>.pdf`), revisión (`… Revision`) y el PDF de OneView en PDF Egresos. Si otro egreso guardado
+  antes tiene el mismo local y número corto (otra serie), se agrega `serie 001-001-102` para no pisarlo. Sin local o
+  sin número, el nombre de antes. Los archivos ya guardados conservan su nombre viejo (no se borra nada).
+  Personal, Venta y PC (en PC, "Eliminar" de la carpeta reconoce los dos nombres). 30 pruebas nuevas + recibir
+  paquete (Personal y Venta) con los archivos nuevos, todas bien.
+
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,
   54 skills, 99 comandos y reglas solo de common, Kotlin, Java, web, TypeScript y Python.

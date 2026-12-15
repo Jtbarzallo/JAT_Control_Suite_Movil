@@ -64,7 +64,8 @@ const guardados=()=>JSON.parse(w.localStorage.getItem(clave)||'[]').filter(e=>/0
     const a = g.find(e => e.secuencial === 'EGR-001-001-101-000025078'), b = g.find(e => e.secuencial === 'EGR-001-001-101-000025079');
     ok(a && a.productos.map(p => p.barcode + 'x' + p.expectedQty).join() === '059320241123x2,7501234567890x1', 'PDF 1 leído y guardado: ' + (a ? a.productos.map(p => p.barcode + 'x' + p.expectedQty).join() : 'no está'));
     ok(b && b.productos.map(p => p.barcode + 'x' + p.expectedQty).join() === '2025122409004GDx5', 'PDF 2 leído y guardado (código con letras)');
-    ok(Object.keys(w.__carpeta).some(r => /^Egresos\/EGR-001-001-101-000025079/.test(r)), 'cada PDF leído también queda en la carpeta de OneDrive');
+    console.log('   archivos:', Object.keys(w.__carpeta).filter(r => /^Egresos\//.test(r)).join(' | '));
+    ok(Object.keys(w.__carpeta).some(r => /^Egresos\/(EGR-001-001-101-000025079|.+ - 25079)\.hat$/.test(r)), 'cada PDF leído también queda en la carpeta de OneDrive (LOCAL - número)');
     const fin = avisos.find(x => /egreso\(s\) de OneView/.test(x)) || '';
     ok(/el PDF trae otro número/.test(fin), 'si un PDF trae otro número, avisa: ' + fin);
   } else console.log('(sin PDFs de prueba en ' + dir + ': se salta la parte de PDF)');

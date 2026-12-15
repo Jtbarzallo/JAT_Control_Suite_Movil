@@ -992,6 +992,30 @@
             .slice(0, 120);
     }
 
+    // 14 dic 2026 (pedido de Jorge): los archivos de cada egreso se llaman "LOCAL - número corto"
+    // (ej. "CCI QUITO - 25091"): primero el local de destino y después el número, en .hat, .json, Backup,
+    // Reporte y PDF. Si otro egreso guardado antes tiene el mismo local y número corto (otra serie), se
+    // agrega la serie para no pisarlo. Sin local o sin número se usa el nombre de antes.
+    function nombreArchivoEgreso(e) {
+        if (!e) return 'Egreso';
+        const limpiar = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+            .replace(/[\\/:*?"<>|#&'()]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+        const corto = s => { const g = String(s || '').match(/\d+/g); return g ? String(parseInt(g[g.length - 1], 10)) : ''; };
+        const sec = String(e.secuencial || '').replace(/\s+/g, '');
+        const local = limpiar(e.bodegaDestino), num = corto(sec);
+        if (!local || !num) return safeFileName(e.nombre || e.secuencial || ('EGRESO_' + e.id));
+        let base = local + ' - ' + num;
+        // el nombre sin serie es del PRIMER egreso guardado con ese local y número corto
+        const lista = (typeof egresosGuardados !== 'undefined' && Array.isArray(egresosGuardados)) ? egresosGuardados : [];
+        const dueno = lista.find(o => o && limpiar(o.bodegaDestino) === local && corto(o.secuencial) === num && String(o.secuencial || '').trim());
+        const sd = dueno ? String(dueno.secuencial).replace(/\s+/g, '') : sec;
+        if (sd !== sec) {
+            const serie = (sec.match(/\d+/g) || []).slice(0, -1).join('-');
+            base += ' serie ' + (serie || String(e.id || '').slice(-6));
+        }
+        return base.slice(0, 120);
+    }
+
     function crearCSVTexto(egreso) {
         const productos = egreso?.productos || [];
         let csv = 'Código de barras\tCantidad verificada\tCantidad total\tEstado\tProducto\tSeries / Observaciones\tFechas y horas de marcado\n';
@@ -1165,7 +1189,7 @@
             if (egresoActual) {
                 const valid = validarSnapshotAntesDeGuardar(egresoActual);
                 if (!valid.ok) throw new Error(valid.error);
-                const base = safeFileName(egresoActual.nombre || egresoActual.secuencial || ('EGRESO_' + egresoActual.id));
+                const base = nombreArchivoEgreso(egresoActual);
                 egresoActual.persistencia = egresoActual.persistencia || {};
                 egresoActual.persistencia.estado = 'GUARDANDO';
                 egresoActual.persistencia.secuencia = persistWriteSeq;
@@ -1964,7 +1988,7 @@
         // FIX CRÍTICO: mantener currentEgreso apuntando al guardado para que auto-save funcione
         guardarTodoAhora(); // 11 dic: lo pendiente del egreso anterior se guarda antes de cambiar
         currentEgreso = nuevoEgreso;
-        setArchivoGuardado('Egresos/' + safeFileName(nombre) + '.hat');
+        setArchivoGuardado('Egresos/' + nombreArchivoEgreso(nuevoEgreso) + '.hat');
         registrarCambioUI('Guardar como');
         actualizarSidebarEgresoActivo();
         syncOneDriveNow(true);
@@ -2172,9 +2196,9 @@
             if (dirBackups) await dirBackups.removeEntry(base + '.bak').catch(() => {});
             const dirReportes = await oneDriveDirHandle.getDirectoryHandle('Reportes', { create: false }).catch(() => null);
             if (dirReportes) await dirReportes.removeEntry(base + '.csv').catch(() => {});
-            egresosGuardados = egresosGuardados.filter(e => safeFileName(e.nombre || e.secuencial || ('EGRESO_' + e.id)) !== base);
+            egresosGuardados = egresosGuardados.filter(e => nombreArchivoEgreso(e) !== base && safeFileName(e.nombre || e.secuencial || ('EGRESO_' + e.id)) !== base);
             guardarEgresosStorage();
-            if (currentEgreso && safeFileName(currentEgreso.nombre || currentEgreso.secuencial || ('EGRESO_' + currentEgreso.id)) === base) {
+            if (currentEgreso && (nombreArchivoEgreso(currentEgreso) === base || safeFileName(currentEgreso.nombre || currentEgreso.secuencial || ('EGRESO_' + currentEgreso.id)) === base)) {
                 currentEgreso = null; currentProductos = []; actualizarSidebarEgresoActivo();
             }
             showAlert('🗑 Archivo eliminado de la carpeta', 'info');
@@ -4125,7 +4149,7 @@
             }
         });
         if (opts && opts.devolver) return doc;
-        doc.save(`${safeFileName(D.nombre)}.pdf`);
+        doc.save(`${currentEgreso ? nombreArchivoEgreso(currentEgreso) + ' Reporte' : safeFileName(D.nombre)}.pdf`);
         showAlert('📄 PDF descargado', 'success');
     }
 
@@ -5700,8 +5724,8 @@ body.d-osc .jimp-box{background:#14202e;color:#e8eef4}body.d-osc .jimp-it{border
     if (!doc || !doc.output) return;
     const blob = doc.output('blob');
     const t = Date.now(), d = new Date(t);
-    const base = (typeof safeFileName === 'function' ? safeFileName(currentEgreso.nombre || currentEgreso.secuencial || 'Egreso') : 'Egreso');
-    const nom = 'REVISADO_' + base + '_' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '_' + z(d.getHours()) + '-' + z(d.getMinutes()) + '.pdf';
+    const base = (typeof nombreArchivoEgreso === 'function' ? nombreArchivoEgreso(currentEgreso) : 'Egreso');
+    const nom = base + ' Revisado ' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '_' + z(d.getHours()) + '-' + z(d.getMinutes()) + '.pdf';
     const it = { id: String(currentEgreso.id || base) + '_' + t, egresoId: currentEgreso.id || null, nombre: currentEgreso.nombre || base, archivo: nom, t, blob, impreso: false };
     await guardarCopia(it); recortar();
     const enCarpeta = await aCarpeta(blob, nom);
@@ -5901,7 +5925,7 @@ tr.cat-header td { background:#1a3a5c !important; color:#fff !important; font-we
   async function todos() {
     const lista = [], vistos = new Set();
     const memoria = (typeof egresosGuardados !== 'undefined' && Array.isArray(egresosGuardados)) ? egresosGuardados : [];
-    memoria.forEach(e => { if (e && Array.isArray(e.productos)) { lista.push({ e, en: 'memoria' }); vistos.add(String(e.id)); if (typeof safeFileName === 'function') vistos.add('f:' + safeFileName(nombreDe(e))); } });
+    memoria.forEach(e => { if (e && Array.isArray(e.productos)) { lista.push({ e, en: 'memoria' }); vistos.add(String(e.id)); if (typeof safeFileName === 'function') { vistos.add('f:' + safeFileName(nombreDe(e))); if (typeof nombreArchivoEgreso === 'function') vistos.add('f:' + nombreArchivoEgreso(e)); } } });
     try {
       if (typeof oneDriveDirHandle !== 'undefined' && oneDriveDirHandle && !(typeof isAndroidBridge === 'function' && isAndroidBridge()) &&
           (await oneDriveDirHandle.queryPermission({ mode: 'readwrite' })) === 'granted') {
@@ -5984,8 +6008,8 @@ tr.cat-header td { background:#1a3a5c !important; color:#fff !important; font-we
       if (typeof isAndroidBridge === 'function' && isAndroidBridge()) return false;
       if ((await oneDriveDirHandle.queryPermission({ mode: 'readwrite' })) !== 'granted') return false;
       const d = new Date(), mes = d.getFullYear() + '-' + z(d.getMonth() + 1);
-      const base = typeof safeFileName === 'function' ? safeFileName(nombreDe(e)) : 'Egreso';
-      await escribirArchivoOneDrive('Imprimir/' + mes + '/REPORTE_' + base + '.html', new Blob([htmlReporte(e)], { type: 'text/html' }), 'text/html');
+      const base = typeof nombreArchivoEgreso === 'function' ? nombreArchivoEgreso(e) : 'Egreso';
+      await escribirArchivoOneDrive('Imprimir/' + mes + '/' + base + ' Reporte.html', new Blob([htmlReporte(e)], { type: 'text/html' }), 'text/html');
       return true;
     } catch (err) { console.warn('Revisiones: guardar reporte', err); return false; }
   }
@@ -5994,7 +6018,7 @@ tr.cat-header td { background:#1a3a5c !important; color:#fff !important; font-we
   // ventana de impresión para elegir "Guardar como PDF".
   async function descargarPDF(e) {
     const html = htmlReporte(e);
-    const base = 'REVISION_' + (typeof safeFileName === 'function' ? safeFileName(nombreDe(e)) : 'Egreso');
+    const base = (typeof nombreArchivoEgreso === 'function' ? nombreArchivoEgreso(e) : 'Egreso') + ' Revision';
     if (window.jatPC && typeof window.jatPC.guardarPDF === 'function') {
       aviso('📄 Creando el PDF…', 'info');
       try {

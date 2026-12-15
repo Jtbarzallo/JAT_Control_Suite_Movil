@@ -447,13 +447,13 @@ class LoteOneView(
                     c.datos != null -> {
                         metodoBueno = metodo
                         // v1.0.42: si la ventana de impresión dio también el PDF, queda en la carpeta que OneSync sube
-                        if (c.pdf != null) try { Archivos.escribirEnCarpeta(web.context, "PDF Egresos/$sec.pdf", c.pdf) } catch (e: Exception) { }
+                        if (c.pdf != null) try { Archivos.escribirEnCarpeta(web.context, "PDF Egresos/${nombrePdf(fila, lista)}.pdf", c.pdf) } catch (e: Exception) { }
                         anotar(lista, i, Leido(fila, conFila(c.datos, fila), null, null))
                     }
                     c.pdf != null -> {
                         metodoBueno = metodo
                         // el PDF queda como archivo en la carpeta que OneSync sube a OneDrive
-                        Archivos.escribirEnCarpeta(web.context, "PDF Egresos/$sec.pdf", c.pdf)
+                        Archivos.escribirEnCarpeta(web.context, "PDF Egresos/${nombrePdf(fila, lista)}.pdf", c.pdf)
                         anotar(lista, i, Leido(fila, null, c.pdf, null))
                     }
                     c.expirada || metodos.size > 1 -> {
@@ -498,6 +498,14 @@ class LoteOneView(
             web.dispatchTouchEvent(arriba); arriba.recycle()
         }, 80)
     }
+
+    /**
+     * 14 dic 2026 (pedido de Jorge): "LOCAL - número corto", ej. "CCI QUITO - 25091.pdf", igual que los .hat,
+     * Backup y Reporte de JAT. Si otro egreso del paquete tiene el mismo local y número corto, se agrega la serie.
+     */
+    private fun nombrePdf(fila: JSONObject, lista: List<JSONObject>): String =
+        NombreEgreso.archivo(fila.optString("destino"), fila.optString("sec"),
+            lista.map { it.optString("destino") to it.optString("sec") })
 
     /** Número, fecha, origen y destino siempre de la fila de la lista. */
     private fun conFila(datos: JSONObject, fila: JSONObject): JSONObject {
