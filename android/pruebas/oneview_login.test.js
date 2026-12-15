@@ -71,5 +71,13 @@ ok(t.r() === 'auto' && t.w.document.querySelector('[name=usuario]').value === 'j
 t = pagina(`<form><input name=u><input type=password name=p><button type=button onclick="window.enviado++">Iniciar sesión</button></form>`, G, true);
 ok(t.r() === 'auto' && t.w.enviado === 1, 'botón "Iniciar sesión" de tipo button (como el de OneView)');
 
+// 14 dic: "incorrectos" solo cuando OneView lo escribe en la página
+t = pagina(FORM, null, false);
+ok(t.r() === 'login|', 'pantalla de clave normal → sin marca de error');
+t = pagina('<p>Usuario y/o contraseña incorrectos</p>' + FORM, null, false);
+ok(t.r() === 'login||e', 'OneView dice "Usuario y/o contraseña incorrectos" → marca |e');
+t = pagina('<p>Usuario y/o contraseña incorrectos</p>' + FORM, G, false);
+ok(t.r() === 'login|jtoledo|e', 'con usuario guardado y error → login|jtoledo|e');
+
 console.log(fallas ? `\n${fallas} FALLAS` : '\nTodas las pruebas pasaron');
 process.exit(fallas ? 1 : 0);

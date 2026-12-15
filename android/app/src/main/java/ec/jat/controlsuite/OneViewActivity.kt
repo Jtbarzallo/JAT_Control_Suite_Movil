@@ -67,7 +67,7 @@ class OneViewActivity : Activity() {
     private var vueltaBusqueda = 0
     private var lote: LoteOneView? = null   // "Todos los LISTO" o búsqueda por número en la lista
     private val impresora by lazy { OneViewImprimir(web, lector(), ::mostrarImprimir, ::quitarImprimir) } // atrapa lo que abre "Imprimir"
-    private var loteEsperaLista = false     // arranca cuando termina de cargar la lista (página 1)
+    private var menu: MenuOneView? = null   // v1.0.44: llegar a la lista por el menú (receta de Jorge, 14 dic)
 
     private val azul = Color.parseColor("#0A1F44")
     private val oro = Color.parseColor("#C9A227")
@@ -168,10 +168,6 @@ class OneViewActivity : Activity() {
                 cargas++
                 impresora.atraparImprimirTarde(web)
                 if (url != null && impresora.paginaCargada(url)) return // página de "Imprimir" del paquete: se lee
-                if (loteEsperaLista && (url ?: "").contains("ListaEgresos")) {
-                    loteEsperaLista = false
-                    web.postDelayed({ lote?.empezar() }, 600)
-                }
                 if (esOneView(url)) {
                     if (pedirNumero && buscando == null && (url ?: "").contains("ListaEgresos")) {
                         pedirNumero = false
@@ -258,11 +254,14 @@ class OneViewActivity : Activity() {
                 tipo == "auto" -> { autoIntentado = true; irAEgresos = true }
                 tipo == "login" -> {
                     irAEgresos = true
-                    val fallo = autoIntentado || intentoVentana
-                    capturado = null
+                    val partes = r.split('|')
+                    // 14 dic: solo se dice "incorrectos" si OneView lo escribió en la página (antes salía también
+                    // cuando OneView volvía a mostrar la pantalla de clave por otra razón, aunque la clave estaba bien)
+                    val fallo = partes.getOrNull(2) == "e"
+                    if (!intentoVentana) capturado = null
                     if (ventanaEnCarga != carga && !ventanaAbierta) {
                         ventanaEnCarga = carga
-                        val enPagina = r.substringAfter('|', "")
+                        val enPagina = partes.getOrElse(1) { "" }
                         ventanaEntrar(enPagina.ifBlank { guardado?.usuario ?: "" }, fallo)
                     }
                 }
@@ -283,8 +282,30 @@ class OneViewActivity : Activity() {
         intentoVentana = false
         if (irAEgresos) {
             irAEgresos = false
-            web.loadUrl(OneView.EGRESOS)
+            // si ya va por el menú o hay un paquete en curso, ellos siguen solos (no se interrumpe)
+            if (menu == null && lote == null) irPorMenu { preguntarNumero() }
         }
+    }
+
+    /** Al llegar a la lista por primera vez se abre sola la ventana "Buscar egreso". */
+    private fun preguntarNumero() {
+        if (pedirNumero && buscando == null && lote == null) { pedirNumero = false; ventanaBuscar() }
+    }
+
+    /**
+     * v1.0.44 (14 dic 2026, receta de Jorge): menú → Cambiar grupo → Back to Home → menú → Transferencias de
+     * Mercadería → Egreso por transferencia. Si el menú no responde, abre la lista con la dirección directa (como antes).
+     */
+    private fun irPorMenu(progreso: (String) -> Unit = { titulo.text = it }, siguiente: () -> Unit) {
+        menu?.detener()
+        val m = MenuOneView(web, progreso) { ok ->
+            menu = null
+            titulo.text = web.title?.takeIf { it.isNotBlank() } ?: "OneView"
+            if (ok) siguiente()
+            else { web.loadUrl(OneView.EGRESOS); web.postDelayed({ siguiente() }, 2500) }
+        }
+        menu = m
+        m.empezar()
     }
 
     /**
@@ -350,6 +371,9 @@ class OneViewActivity : Activity() {
     }
 
     private fun entrar(datos: Clave.Datos, guardarlos: Boolean) {
+        // 14 dic: "Primero guarda la clave" (Jorge): se guarda al tocar ENTRAR, ya no se espera a ver si entró
+        // (antes se perdía si OneView mostraba otra vez la pantalla de clave en medio)
+        if (guardarlos && !Clave.guardar(this, datos)) aviso("No se pudo guardar la clave en este teléfono.")
         intentoVentana = true
         guardarAlEntrar = guardarlos
         autoIntentado = true // que no se mezcle con la clave guardada en esta vuelta
@@ -386,7 +410,7 @@ class OneViewActivity : Activity() {
         dialogo().setTitle("OneView")
             .setItems(items.toTypedArray()) { _, i ->
                 if (i == 0) web.loadUrl(OneView.INICIO)
-                else if (i == 1) web.loadUrl(OneView.EGRESOS)
+                else if (i == 1) irPorMenu { }
                 else dialogo().setMessage("¿Borrar el usuario y la clave guardados de OneView?")
                     .setPositiveButton("BORRAR") { _, _ -> Clave.borrar(this); aviso("Listo. La próxima vez tendrás que escribirlos.") }
                     .setNegativeButton("Cancelar", null).mostrar()
@@ -489,7 +513,7 @@ class OneViewActivity : Activity() {
         })
         val d = dialogo().setTitle("Buscar egreso").setView(caja)
             .setPositiveButton("BUSCAR", null)
-            .setNeutralButton("Ver lista") { _, _ -> web.loadUrl(OneView.EGRESOS) }
+            .setNeutralButton("Ver lista") { _, _ -> irPorMenu { } }
             .setNegativeButton("Cerrar", null)
             .create()
         fun buscar() {
@@ -516,9 +540,9 @@ class OneViewActivity : Activity() {
         vueltaBusqueda++
         limiteBusqueda = System.currentTimeMillis() + 30000
         titulo.text = "Buscando egreso $n…"
-        web.loadUrl(OneView.EGRESOS) // la lista desde cero (sin filtros de una búsqueda anterior)
         val v = vueltaBusqueda
-        web.postDelayed({ buscarEnLista(v, n, segunda = false) }, 1500)
+        // la lista desde cero (sin filtros de una búsqueda anterior), por el menú
+        irPorMenu(progreso = { titulo.text = "Buscando egreso $n…" }) { buscarEnLista(v, n, segunda = false) }
     }
 
     /**
@@ -529,7 +553,7 @@ class OneViewActivity : Activity() {
     private fun buscarEnLista(v: Int, n: String, segunda: Boolean) {
         if (v != vueltaBusqueda || buscando == null) return
         lote = LoteOneView(web, impresora, JSONObject().put("numero", n), if (segunda) 1 else 3,
-            alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
+            abrirLista = { sig -> irPorMenu(progreso = { titulo.text = "Buscando egreso $n…" }, siguiente = sig) },
             progreso = { titulo.text = "Buscando egreso $n…" },
             fin = fin@{ r ->
                 lote = null
@@ -638,15 +662,14 @@ class OneViewActivity : Activity() {
         }
         val espera = dialogo().setTitle("📦 LISTO de RICAURTE").setView(texto)
             .setCancelable(false)
-            .setNegativeButton("DETENER") { _, _ -> lote?.detener() }
+            .setNegativeButton("DETENER") { _, _ -> menu?.detener(); menu = null; lote?.detener() }
             .mostrar()
-        web.loadUrl(OneView.EGRESOS) // siempre desde la página 1
         lote = LoteOneView(web, impresora, filtro, MAX_PAGINAS_LISTOS,
-            alReentrar = { irAEgresos = true; web.loadUrl(OneView.INICIO) },
+            abrirLista = { sig -> irPorMenu(progreso = { texto.text = it }, siguiente = sig) },
             progreso = { texto.text = it },
             fin = { r ->
                 lote = null
-                loteEsperaLista = false
+                menu?.detener(); menu = null
                 try { espera.dismiss() } catch (e: Exception) { }
                 when {
                     alTerminar != null -> alTerminar(r)
@@ -655,9 +678,8 @@ class OneViewActivity : Activity() {
                     !r.detenido -> aviso("No hay egresos LISTO que salgan de RICAURTE en los últimos ${LoteOneView.DIAS_ATRAS} días de OneView.")
                 }
             })
-        loteEsperaLista = true
-        // por si la lista no termina de cargar: arranca igual y avisa si no la encuentra
-        web.postDelayed({ if (loteEsperaLista) { loteEsperaLista = false; lote?.empezar() } }, 30000L)
+        // siempre desde la página 1, llegando por el menú (receta de Jorge)
+        irPorMenu(progreso = { texto.text = it }) { lote?.empezar() }
     }
 
     /**
@@ -794,6 +816,7 @@ class OneViewActivity : Activity() {
     }
 
     override fun onDestroy() {
+        menu?.detener()
         lote?.detener()
         impresora.cancelar("Cerrado")
         try {

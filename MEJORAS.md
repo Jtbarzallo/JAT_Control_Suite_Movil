@@ -492,6 +492,18 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
         "Session Expired"). Espera hasta 30 s por "Procesando".
       - Pruebas: `oneview_lote.test.js` (37).
 
+- [x] **v1.0.44 (14 dic, capturas 19:26–19:29) — receta de Jorge por el MENÚ:** abrir la lista con su dirección
+      directa deja a OneView con una página que no reconoce y al tocar Imprimir responde "Session Expired". Ahora,
+      cada vez que hay que ir a la lista (al entrar, en el paquete, antes de cada egreso, tras un Session Expired, en
+      Buscar egreso y en "Ver lista"), la app hace lo que hace Jorge (`OneViewMenu.kt`):
+      menú → **Cambiar grupo** → "Session Expired" → **Back to Home** → menú → **Transferencias de Mercadería** →
+      **Egreso por transferencia**, y luego pone las fechas de los **últimos 15 días**. Si el menú no responde en 60 s,
+      usa la dirección directa como antes. Nunca toca "Cerrar sesion" ni las migas de pan.
+      - **Clave:** se guarda al tocar ENTRAR (con "Guardar" marcado), ya no se espera a ver si entró (se perdía).
+        El aviso rojo "incorrectos" solo sale si OneView lo escribe en la página.
+      - Pruebas: `oneview_menu.test.js` (12) + `oneview_login.test.js` (3 nuevas) + las de lote, buscar e imprimir.
+      - Pendiente de confirmar con Jorge en el teléfono: que Imprimir ya no dé "Session Expired" llegando por el menú.
+
 ## Historial de esta lista
 
 - 2026-11-09: creada. Se agregaron los filtros y el gatillo en Sacar, la lista con filtros
@@ -668,6 +680,11 @@ destino, Guía de remisión, Concepto, Evento y enlaces Editar · Eliminar · **
   "Session Expired" al tocar Imprimir y hay que actualizar. Ahora ese "Session Expired" ya no corta la lectura (se espera
   la ventana del egreso 15 s), la lista reconoce "Session Expired" en inglés y la app actualiza y vuelve a entrar sola
   con la clave guardada, en cada egreso del paquete (antes se acababan los reingresos a los 3). 12 pruebas bien.
+
+- 2026-12-14: **APK — a la lista de OneView por el menú** (receta de Jorge, capturas 19:26–19:29): Cambiar grupo →
+  Back to Home → Transferencias de Mercadería → Egreso por transferencia → últimos 15 días, en vez de la dirección
+  directa (que dejaba Imprimir en "Session Expired"). La clave se guarda al tocar ENTRAR y el aviso "incorrectos"
+  solo sale si OneView lo dice. 12 + 3 pruebas nuevas, todas bien. Venta y PC no tienen OneView: sin cambios.
 
 ## Herramientas de Claude: ECC (Everything Claude Code), piloto 12 dic 2026
 - [x] ECC 2.2.3 instalado en `.claude/` (perfil mínimo, **sin hooks**, pedido de Jorge): 72 agentes,

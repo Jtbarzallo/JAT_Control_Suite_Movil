@@ -6,7 +6,7 @@ import org.json.JSONObject
  * Lector de la pantalla de inicio de sesión de OneView (12 dic 2026).
  * Busca la casilla de clave (también dentro de marcos), avisa a la app el usuario y la clave cuando
  * Jorge toca Ingresar (para preguntarle si se guardan) y, si ya están guardados, los escribe y entra solo.
- * Devuelve: "sin-login", "login|<usuario escrito en la página>" (pantalla de clave) o "auto" (tocó Iniciar sesión).
+ * Devuelve: "sin-login", "login|<usuario escrito en la página>[|e si OneView dice que están incorrectos]" (pantalla de clave) o "auto" (tocó Iniciar sesión).
  * forzar = escribir aunque la casilla ya tenga algo (cuando Jorge entra desde la ventana de la app).
  * La misma función se prueba fuera del teléfono con android/pruebas/oneview_login.test.js.
  */
@@ -47,7 +47,13 @@ object OneViewLogin {
       if (c) c.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' || ev.keyCode === 13) avisar(); }, true);
     });
   }
-  function pantalla(){ return 'login|' + (u ? u.value : ''); }
+  // 14 dic: "|e" solo si OneView escribió en la página que el usuario o la clave están mal
+  var malo = false;
+  for (var m = 0; m < todos.length && !malo; m++) {
+    var tx = (todos[m].body && todos[m].body.textContent) || '';
+    malo = /(usuario|contrase[nñ]a|clave)[^.\n]{0,40}(incorrect|inv[aá]lid|no coincide)/i.test(tx);
+  }
+  function pantalla(){ return 'login|' + (u ? u.value : '') + (malo ? '|e' : ''); }
   if (!guardado) return pantalla();
   function poner(c, v){
     if (!c || (c.value && !forzar)) return;

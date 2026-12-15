@@ -233,7 +233,8 @@ class LoteOneView(
     private val impresora: OneViewImprimir,
     private val filtro: JSONObject,
     private val maxPaginas: Int,
-    private val alReentrar: () -> Unit,
+    /** v1.0.44: lleva a la lista de egresos por el menú de OneView (MenuOneView) y luego sigue. */
+    private val abrirLista: (siguiente: () -> Unit) -> Unit,
     private val progreso: (String) -> Unit,
     private val fin: (Resultado) -> Unit,
     private val filtrarFechas: Boolean = true, // poner los últimos DIAS_ATRAS días en la Búsqueda de OneView
@@ -332,10 +333,9 @@ class LoteOneView(
                     if (reingresos >= 2) { terminar("OneView cerró la sesión. Vuelve a intentar."); return@js }
                     reingresos++
                     paginas = 0
-                    progreso("La sesión de OneView venció. Entrando de nuevo…")
-                    alReentrar()
-                    // al entrar de nuevo OneView vuelve a poner solo el día de hoy: se ponen otra vez las fechas
-                    luego(3000) { if (filtrarFechas) ponerFechas(ahora() + ESPERA_LISTA + 15000) else leerPagina(false, ahora() + ESPERA_LISTA + 15000) }
+                    progreso("La sesión de OneView venció. Volviendo por el menú…")
+                    // al volver OneView pone solo el día de hoy: se ponen otra vez las fechas
+                    abrirLista { luego(600) { if (filtrarFechas) ponerFechas(ahora() + ESPERA_LISTA) else leerPagina(false, ahora() + ESPERA_LISTA) } }
                 }
                 else -> when {
                     // búsqueda hecha y la lista no aparece: no hay egresos en esas fechas
@@ -377,8 +377,8 @@ class LoteOneView(
         if (i >= lista.size) { terminar(null); return }
         val fila = lista[i]
         progreso("Leyendo ${i + 1} de ${lista.size}: ${fila.optString("sec")}\n${fila.optString("origen")} → ${fila.optString("destino")}")
-        web.loadUrl(OneView.EGRESOS) // la lista desde cero: OneView solo acepta Imprimir de la última lista mostrada
-        luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, buscada = false) }
+        // la lista desde cero y POR EL MENÚ: OneView solo acepta Imprimir de una lista a la que se llegó navegando
+        abrirLista { luego(600) { buscarFila(lista, i, ahora() + ESPERA_LISTA, buscada = false) } }
     }
 
     private fun anotar(lista: List<JSONObject>, i: Int, l: Leido) {
@@ -399,8 +399,7 @@ class LoteOneView(
                 r.optString("r") == "caducada" || r.optString("r") == "login" -> {
                     if (reingresos >= 3) { terminar("OneView cerró la sesión. Vuelve a intentar."); return@js }
                     reingresos++
-                    alReentrar()
-                    luego(4000) { buscarFila(lista, i, ahora() + ESPERA_LISTA + 15000, false, metodos, probados) }
+                    abrirLista { luego(600) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, metodos, probados) } }
                 }
                 vista && buscada -> imprimirFila(lista, i, metodos, probados)
                 !buscada -> js(OneViewLoteJS.filtrar(fechas.first, fechas.second, true, fila.optString("comp"))) { t ->
@@ -462,9 +461,8 @@ class LoteOneView(
                         val hechos = probados + "${nombre(metodo)}: ${if (c.expirada) "Session Expired" else c.error}"
                         if (resto.isEmpty()) imprimirFila(lista, i, resto, hechos)
                         else {
-                            progreso("OneView cerró la sesión al imprimir. Actualizando y probando otra vez…")
-                            web.loadUrl(OneView.EGRESOS) // la lista desde cero (si la sesión cayó, se vuelve a entrar)
-                            luego(1500) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, resto, hechos) }
+                            progreso("OneView cerró la sesión al imprimir. Volviendo por el menú y probando otra vez…")
+                            abrirLista { luego(600) { buscarFila(lista, i, ahora() + ESPERA_LISTA, false, resto, hechos) } }
                         }
                     }
                     else -> anotar(lista, i, Leido(fila, null, null, c.error + "\nBotón: $ultimoBoton"))
