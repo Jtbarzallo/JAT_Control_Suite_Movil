@@ -22,7 +22,7 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/jat_sello"
         android:label="JAT Control Suite"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
